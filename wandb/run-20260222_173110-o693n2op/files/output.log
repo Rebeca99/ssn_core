@@ -1,0 +1,11 @@
+[2026-02-22 17:31:11,553][ssn_core.run][INFO] - Running baseline simulation ...
+                                                                                                               
+[2026-02-22 17:31:11,672][ssn_core.run][INFO] -   Baseline SI = 0.5618
+[2026-02-22 17:31:11,923][ssn_core.run][INFO] - Running suppression experiment ...
+[2026-02-22 17:31:12,291][ssn_core.run][INFO] - ==================================================
+[2026-02-22 17:31:12,291][ssn_core.run][INFO] - Suppression Index (PYR)
+[2026-02-22 17:31:12,291][ssn_core.run][INFO] - ==================================================
+[2026-02-22 17:31:12,291][ssn_core.run][INFO] -   Active (all ON):   SI = 0.5618
+[2026-02-22 17:31:12,291][ssn_core.run][INFO] -   SOM suppressed:    SI = 0.4399   (Δ = -0.1219)
+[2026-02-22 17:31:12,291][ssn_core.run][INFO] -   VIP suppressed:    SI = 0.5443   (Δ = -0.0174)
+[2026-02-22 17:31:13,175][ssn_core.run][INFO] - Figures saved to /Users/rebecaianov/Documents/projects/ssn_core/logs/ssn/multiruns/2026-02-22/17-29-51/19/

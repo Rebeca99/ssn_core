@@ -1,0 +1,6 @@
+# @package _global_
+# Example experiment config: run with ssn-core experiment=baseline
+
+tags: ["baseline", "dev"]
+run_baseline: true
+run_suppression: true

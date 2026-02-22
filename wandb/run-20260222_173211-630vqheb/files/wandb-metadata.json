@@ -1,0 +1,40 @@
+{
+  "os": "macOS-14.6-arm64-arm-64bit",
+  "python": "CPython 3.9.6",
+  "startedAt": "2026-02-22T17:32:11.089402Z",
+  "args": [
+    "-m",
+    "model.w_SV=range(0.0, 5.0, 0.1)"
+  ],
+  "program": "/Users/rebecaianov/Documents/projects/ssn_core/.venv/bin/ssn-core",
+  "codePath": ".venv/bin/ssn-core",
+  "codePathLocal": ".venv/bin/ssn-core",
+  "git": {
+    "commit": "20c4557ef5abcc7f9cdfa9a63b3e12a30a9d5cf0"
+  },
+  "email": "rai28@cam.ac.uk",
+  "root": "/Users/rebecaianov/Documents/projects/ssn_core",
+  "host": "Rebecas-MacBook-Pro-2.local",
+  "executable": "/Users/rebecaianov/Documents/projects/ssn_core/.venv/bin/python3",
+  "cpu_count": 11,
+  "cpu_count_logical": 11,
+  "disk": {
+    "/": {
+      "total": "494384795648",
+      "used": "387541237760"
+    }
+  },
+  "memory": {
+    "total": "19327352832"
+  },
+  "apple": {
+    "name": "Apple M3 Pro",
+    "ecpuCores": 6,
+    "pcpuCores": 5,
+    "gpuCores": 14,
+    "memoryGb": 18,
+    "swapTotalBytes": "15032385536",
+    "ramTotalBytes": "19327352832"
+  },
+  "writerId": "adulay3dkir3r3p0uvz62stkbfc6oxxp"
+}

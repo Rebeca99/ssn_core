@@ -1,0 +1,124 @@
+_wandb:
+    value:
+        cli_version: 0.25.0
+        e:
+            zwrp0kjkcvnffj6dvaqz5857tvjmoy30:
+                apple:
+                    ecpuCores: 6
+                    gpuCores: 14
+                    memoryGb: 18
+                    name: Apple M3 Pro
+                    pcpuCores: 5
+                    ramTotalBytes: "19327352832"
+                    swapTotalBytes: "13958643712"
+                args:
+                    - -m
+                    - model.w_SV=range(0.0, 5.0, 0.1)
+                codePath: .venv/bin/ssn-core
+                codePathLocal: .venv/bin/ssn-core
+                cpu_count: 11
+                cpu_count_logical: 11
+                disk:
+                    /:
+                        total: "494384795648"
+                        used: "386427858944"
+                email: rai28@cam.ac.uk
+                executable: /Users/rebecaianov/Documents/projects/ssn_core/.venv/bin/python3
+                git:
+                    commit: 20c4557ef5abcc7f9cdfa9a63b3e12a30a9d5cf0
+                host: Rebecas-MacBook-Pro-2.local
+                memory:
+                    total: "19327352832"
+                os: macOS-14.6-arm64-arm-64bit
+                program: /Users/rebecaianov/Documents/projects/ssn_core/.venv/bin/ssn-core
+                python: CPython 3.9.6
+                root: /Users/rebecaianov/Documents/projects/ssn_core
+                startedAt: "2026-02-22T17:31:02.542204Z"
+                writerId: zwrp0kjkcvnffj6dvaqz5857tvjmoy30
+        m: []
+        python_version: 3.9.6
+        t:
+            "1":
+                - 50
+            "2":
+                - 50
+            "3":
+                - 2
+                - 15
+                - 16
+            "4": 3.9.6
+            "5": 0.25.0
+            "12": 0.25.0
+            "13": darwin-arm64
+logger:
+    value:
+        entity: null
+        group: ""
+        offline: false
+        project: ssn_core
+model:
+    value:
+        N_E_base: 121
+        N_P_base: 121
+        N_S_base: 11
+        N_V_base: 11
+        N_input_base: 121
+        c_max: 0.7
+        pop:
+            E:
+                eps: 0.05
+                k: 0.04
+                n_val: 2
+            P:
+                eps: 0.06666666666666667
+                k: 0.04
+                n_val: 2
+            S:
+                eps: 0.08333333333333333
+                k: 0.006975
+                n_val: 2
+            V:
+                eps: 0.1
+                k: 0.18272412935323382
+                n_val: 2
+        scale_E: 1
+        scale_P: 1
+        scale_S: 1
+        scale_V: 1
+        sd_E_base: 4.85
+        sd_S_base: 7
+        sd_V_base: 2
+        sd_input_base: 0.525
+        sizes_phys_max: 45
+        trial_length: 1000
+        w_EE_eff: 3.51
+        w_EP_eff: 1.84
+        w_ES: 10.458984375
+        w_EV: 0
+        w_PE_eff: 3.35
+        w_PP_eff: 1.44
+        w_PS: 10.458984375
+        w_PV: 0
+        w_SE: 1.1175
+        w_SP: 0.005
+        w_SS: 0
+        w_SV: 1.7000000000000002
+        w_VE: 0.24649999999999994
+        w_VP: 0.035
+        w_VS: 0.8124999999999999
+        w_VV: 0
+optimized_metric:
+    value: null
+run_baseline:
+    value: true
+run_suppression:
+    value: true
+save_figures:
+    value: true
+seed:
+    value: null
+tags:
+    value:
+        - dev
+task_name:
+    value: ssn

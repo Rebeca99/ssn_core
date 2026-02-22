@@ -1,0 +1,19 @@
+# @package _global_
+# Optuna hyperparameter sweep - run with: ssn-core -m hparams_search=optuna
+
+defaults:
+  - override /hydra/sweeper: optuna
+
+optimized_metric: "SI_active"
+
+hydra:
+  sweeper:
+    _target_: hydra_plugins.hydra_optuna_sweeper.optuna_sweeper.OptunaSweeper
+    direction: maximize
+    n_trials: 20
+    sampler:
+      _target_: optuna.samplers.TPESampler
+      seed: 42
+    params:
+      model.pop.S.k: interval(0.001, 0.02)
+      model.pop.V.k: interval(0.05, 0.5)

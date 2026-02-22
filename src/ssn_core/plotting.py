@@ -10,7 +10,7 @@ POP_LABELS = ['PYR', 'PV', 'SOM', 'VIP']
 POP_COLORS = ['#0066cc', '#cc0000', '#006600', 'orange']
 
 
-def plot_baseline(x_phys, yE, yP, yS, yV, cfg, save_path=None):
+def plot_baseline(x_phys, yE, yP, yS, yV, cfg, save_path=None, interactive=True):
     """4-panel baseline tuning curves."""
     fig, axs = plt.subplots(4, 1, figsize=(6, 13))
     axs[0].set_title(f"$n_S$ = {cfg['n_S']};  $n_V$ = {cfg['n_V']}", fontsize=19, pad=10)
@@ -31,10 +31,12 @@ def plot_baseline(x_phys, yE, yP, yS, yV, cfg, save_path=None):
     plt.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
-    plt.show()
+    if interactive:
+        plt.show()
+    plt.close()
 
 
-def plot_suppression_raw(res, cfg, save_path=None):
+def plot_suppression_raw(res, cfg, save_path=None, interactive=True):
     """Raw firing rates: active vs suppressed, 4x2 grid."""
     conditions = [('SOM_off', 'SOM suppressed'), ('VIP_off', 'VIP suppressed')]
     panel_letters = ['a.', 'b.']
@@ -70,10 +72,12 @@ def plot_suppression_raw(res, cfg, save_path=None):
     plt.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
-    plt.show()
+    if interactive:
+        plt.show()
+    plt.close()
 
 
-def plot_suppression_normalised(res, save_path=None, option='A'):
+def plot_suppression_normalised(res, save_path=None, option='A', interactive=True):
     """
     Normalised firing rates, 4x2 grid.
     option='A': each curve normalised to its own peak (shape change only).
@@ -117,10 +121,12 @@ def plot_suppression_normalised(res, save_path=None, option='A'):
     plt.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
-    plt.show()
+    if interactive:
+        plt.show()
+    plt.close()
 
 
-def plot_SI_bar(SI_active, SI_som_off, SI_vip_off, save_path=None):
+def plot_SI_bar(SI_active, SI_som_off, SI_vip_off, save_path=None, interactive=True):
     """Suppression Index bar chart."""
     fig, ax = plt.subplots(figsize=(5, 4))
     bars = [SI_active, SI_som_off, SI_vip_off]
@@ -141,4 +147,6 @@ def plot_SI_bar(SI_active, SI_som_off, SI_vip_off, save_path=None):
     plt.tight_layout()
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
-    plt.show()
+    if interactive:
+        plt.show()
+    plt.close()

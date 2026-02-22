@@ -1,0 +1,17 @@
+# @package _global_
+
+defaults:
+  - _self_
+  - model: default
+  - logger: wandb
+  - hydra: default
+  - experiment: null
+  - hparams_search: null
+
+task_name: "ssn"
+tags: ["dev"]
+seed: null
+run_baseline: true
+run_suppression: true
+save_figures: false
+optimized_metric: null
