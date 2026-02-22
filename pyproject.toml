@@ -10,12 +10,13 @@ dependencies = [
     "matplotlib>=3.9.4",
     "numpy>=2.0.2",
     "rich>=14.3.3",
+    "torch>=2.8.0",
     "tqdm>=4.67.3",
     "wandb>=0.25.0",
 ]
 
 [project.scripts]
-ssn-core = "ssn_core:main"
+ssn-core = "ssn_core.run:main"
 
 [build-system]
 requires = ["uv_build>=0.9.8,<0.10.0"]

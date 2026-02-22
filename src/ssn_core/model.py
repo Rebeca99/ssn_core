@@ -2,8 +2,14 @@
 Stabilized Supralinear Network (SSN) with four populations (E, PV, SOM, VIP).
 """
 
+from dataclasses import replace
+from typing import Optional
+
 import numpy as np
 from tqdm import tqdm
+
+from ssn_core.config import Config, default_config
+from ssn_core.types import Conn, POPS, SimResult
 
 # ── Stimulus helpers ──────────────────────────────────────────
 
@@ -18,7 +24,11 @@ def circular_distance(center, indices, grid_size):
 
 def classical_stimulus(delta_d, grid_size, c_max, N_input):
     x_values = np.linspace(-grid_size // 2, grid_size // 2, grid_size)
-    heav = np.heaviside(x_values + delta_d, 1) * (1 - np.heaviside(x_values - delta_d, 1)) * c_max
+    heav = (
+        np.heaviside(x_values + delta_d, 1)
+        * (1 - np.heaviside(x_values - delta_d, 1))
+        * c_max
+    )
     stim_arr = np.zeros((grid_size, N_input))
     center = grid_size // 2
     for i in range(grid_size):
@@ -29,48 +39,6 @@ def classical_stimulus(delta_d, grid_size, c_max, N_input):
 def input_tuning_fn(center, indices, grid_size, sd_input):
     distances = circular_distance(center, indices, grid_size)
     return np.exp(-distances**2 / (2 * sd_input**2))
-
-
-# ── Configuration ─────────────────────────────────────────────
-
-
-def default_config():
-    """All model parameters in one dict."""
-    return dict(
-        N_E_base=121, N_P_base=121, N_S_base=11, N_V_base=11,
-        N_input_base=121,
-
-        sd_input_base=0.525,
-        sd_E_base=4.85,
-        sd_S_base=7.0,
-        sd_V_base=2.0,
-
-        w_EE_eff=3.51,  w_EP_eff=1.84,
-        w_PE_eff=3.35,  w_PP_eff=1.44,
-
-        w_SE=0.4 * 1.25 * 2.235,
-        w_VE=0.6 - 0.15 - 0.15 - 0.0535,
-        w_SV=(0.6 + 0.4 + 0.9 + 0.2 + 0.03 + 0.075 + 0.02 * 2) * 9 / 4.35,
-        w_VS=(0.4 * 2 + 0.5 + 0.25 + 0.15 + 0.7 + 0.75 - 0.55) / 3.2,
-        w_ES=0.375 * 1.25 * 25 * 1.5 * 1.7 / 10 * 3.5,
-        w_PS=0.375 * 1.25 * 25 * 1.5 * 1.7 / 10 * 3.5,
-        w_EV=0, w_PV=0,
-        w_SP=0.01 / 2,
-        w_VP=0.035,
-        w_SS=0, w_VV=0,
-
-        k_E=0.04, k_P=0.04,
-        k_S=0.006975,
-        k_V=1.3185 * 1.09 / 1.005 / 9 * 1.15,
-        n_E=2, n_P=2, n_S=2, n_V=2,
-
-        e_x_E=1 / 20, e_x_P=1 / 15,
-        e_x_S=1 / 12, e_x_V=1 / 10,
-
-        trial_length=1000,
-        c_max=0.7,
-        sizes_phys=np.arange(0, 45, 1),
-    )
 
 
 # ── Kernel construction (vectorised) ─────────────────────────
@@ -91,31 +59,71 @@ def make_kernels(N_pop, gl, sd, scale_grid):
 
 # ── Build connectivity ────────────────────────────────────────
 
+# 4x4 weight scalar matrix: (source, target) -> scale. Signs for recurrent
+# inhibitory connections (E,P excite; S,V inhibit) applied when building W.
+W_SCALARS = {
+    ("E", "E"): "w_EE_eff",
+    ("E", "P"): "w_EP_eff",
+    ("P", "E"): "w_PE_eff",
+    ("P", "P"): "w_PP_eff",
+    ("E", "S"): "w_ES",
+    ("S", "E"): "w_SE",
+    ("E", "V"): "w_EV",
+    ("V", "E"): "w_VE",
+    ("P", "S"): "w_PS",
+    ("S", "P"): "w_SP",
+    ("P", "V"): "w_PV",
+    ("V", "P"): "w_VP",
+    ("S", "S"): "w_SS",
+    ("S", "V"): "w_SV",
+    ("V", "S"): "w_VS",
+    ("V", "V"): "w_VV",
+}
 
-def build_connectivity(cfg, scale_E=1, scale_P=1, scale_S=1, scale_V=1):
+
+def build_connectivity(
+    cfg: Config,
+    scale_E: float = 1,
+    scale_P: float = 1,
+    scale_S: float = 1,
+    scale_V: float = 1,
+) -> Conn:
     """
     Tuning -> covariance -> normalised weights -> balance condition.
-    Returns dict with all weight matrices and metadata.
+    Returns Conn with stacked weight matrix W for batched simulation.
     """
     scale_grid = max(scale_E, scale_P)
-
-    N_E = cfg['N_E_base'] * scale_E
-    N_P = cfg['N_P_base'] * scale_P
-    N_S = cfg['N_S_base'] * scale_S
-    N_V = cfg['N_V_base'] * scale_V
-    N_input = cfg['N_input_base'] * scale_grid
+    sizes = {
+        "E": int(cfg.N_E_base * scale_E),
+        "P": int(cfg.N_P_base * scale_P),
+        "S": int(cfg.N_S_base * scale_S),
+        "V": int(cfg.N_V_base * scale_V),
+    }
+    N_E, N_P, N_S, N_V = sizes["E"], sizes["P"], sizes["S"], sizes["V"]
+    N_input = int(cfg.N_input_base * scale_grid)
     gl = N_input
 
-    sdi = cfg['sd_input_base'] * scale_grid
-    sdE = cfg['sd_E_base'] * scale_grid
-    sdS = cfg['sd_S_base'] * scale_grid
-    sdV = cfg['sd_V_base'] * scale_grid
+    cu = np.cumsum([0, N_E, N_P, N_S, N_V])
+    sl = {
+        "E": slice(cu[0], cu[1]),
+        "P": slice(cu[1], cu[2]),
+        "S": slice(cu[2], cu[3]),
+        "V": slice(cu[3], cu[4]),
+    }
+
+    sdi = cfg.sd_input_base * scale_grid
+    sd = {
+        "E": cfg.sd_E_base * scale_grid,
+        "P": cfg.sd_E_base * scale_grid,
+        "S": cfg.sd_S_base * scale_grid,
+        "V": cfg.sd_V_base * scale_grid,
+    }
 
     input_tuning = make_kernels(N_input, gl, sdi, scale_grid)
-    ff_w_E = make_kernels(N_E, N_input, sdE, scale_grid)
-    ff_w_P = make_kernels(N_P, N_input, sdE, scale_grid)
-    SOM_tuning = make_kernels(N_S, gl, sdS, scale_grid)
-    VIP_tuning = make_kernels(N_V, gl, sdV, scale_grid)
+    ff_w_E = make_kernels(N_E, N_input, sd["E"], scale_grid)
+    ff_w_P = make_kernels(N_P, N_input, sd["P"], scale_grid)
+    SOM_tuning = make_kernels(N_S, gl, sd["S"], scale_grid)
+    VIP_tuning = make_kernels(N_V, gl, sd["V"], scale_grid)
 
     dd0 = 30 * scale_grid
     stim0 = classical_stimulus(dd0, gl, 1.0, N_input)
@@ -127,45 +135,48 @@ def build_connectivity(cfg, scale_E=1, scale_P=1, scale_S=1, scale_V=1):
 
     C = np.cov(np.concatenate((p_E, p_P, p_S, p_V), axis=0), rowvar=True)
 
-    sizes = [N_E, N_P, N_S, N_V]
-    cu = np.cumsum([0] + sizes)
-    C_norm = np.zeros((sum(sizes), sum(sizes)))
-
-    for i in range(4):
-        for j in range(4):
-            blk = np.maximum(C[cu[i]:cu[i + 1], cu[j]:cu[j + 1]], 0)
+    C_norm = np.zeros((sum(sizes.values()), sum(sizes.values())))
+    for i, si in enumerate(POPS):
+        for j, sj in enumerate(POPS):
+            blk = np.maximum(C[sl[si], sl[sj]], 0)
             cs = blk.sum(axis=0, keepdims=True)
             cs[cs == 0] = 1
-            C_norm[cu[i]:cu[i + 1], cu[j]:cu[j + 1]] = blk / cs
+            C_norm[sl[si], sl[sj]] = blk / cs
 
     sm = [scale_E, scale_P, scale_S, scale_V]
-    for i in range(4):
-        for j in range(4):
+    for i, si in enumerate(POPS):
+        for j, sj in enumerate(POPS):
             r = sm[i] / sm[j]
             if r != 1.0:
-                C_norm[cu[i]:cu[i + 1], cu[j]:cu[j + 1]] *= r
+                C_norm[sl[si], sl[sj]] *= r
 
-    w = cfg
-    EE_ss_eff = w['w_EE_eff'] * C_norm[:N_E, :N_E]
-    EP_ss_eff = w['w_EP_eff'] * C_norm[:N_E, N_E:N_E + N_P]
-    PE_ss_eff = w['w_PE_eff'] * C_norm[N_E:N_E + N_P, :N_E]
-    PP_ss_eff = w['w_PP_eff'] * C_norm[N_E:N_E + N_P, N_E:N_E + N_P]
+    # Data-driven: build W_raw from C_norm and cfg scalars
+    W_raw = np.zeros((sum(sizes.values()), sum(sizes.values())))
+    for (src, tgt), key in W_SCALARS.items():
+        scale = getattr(cfg, key)
+        W_raw[sl[src], sl[tgt]] = scale * C_norm[sl[src], sl[tgt]]
 
-    ES_ss = w['w_ES'] * C_norm[:N_E, N_E + N_P:N_E + N_P + N_S]
-    SE_ss = w['w_SE'] * C_norm[N_E + N_P:N_E + N_P + N_S, :N_E]
-    EV_ss = w['w_EV'] * C_norm[:N_E, N_E + N_P + N_S:]
-    VE_ss = w['w_VE'] * C_norm[N_E + N_P + N_S:, :N_E]
-    PV_ss = w['w_PV'] * C_norm[N_E:N_E + N_P, N_E + N_P + N_S:]
-    VP_ss = w['w_VP'] * C_norm[N_E + N_P + N_S:, N_E:N_E + N_P]
-    VS_ss = w['w_VS'] * C_norm[N_E + N_P + N_S:, N_E + N_P:N_E + N_P + N_S]
-    SV_ss = w['w_SV'] * C_norm[N_E + N_P:N_E + N_P + N_S, N_E + N_P + N_S:]
-    SS_ss = w['w_SS'] * C_norm[N_E + N_P:N_E + N_P + N_S, N_E + N_P:N_E + N_P + N_S]
-    VV_ss = w['w_VV'] * C_norm[N_E + N_P + N_S:, N_E + N_P + N_S:]
-    SP_ss = w['w_SP'] * C_norm[N_E + N_P:N_E + N_P + N_S, N_E:N_E + N_P]
-    PS_ss = w['w_PS'] * C_norm[N_E:N_E + N_P, N_E + N_P:N_E + N_P + N_S]
+    # Balance condition: E,P effective weights via S,V fixed-point
+    EE_ss_eff = W_raw[sl["E"], sl["E"]]
+    EP_ss_eff = W_raw[sl["E"], sl["P"]]
+    PE_ss_eff = W_raw[sl["P"], sl["E"]]
+    PP_ss_eff = W_raw[sl["P"], sl["P"]]
 
-    fpS = w['n_S'] * w['k_S']
-    fpV = w['n_V'] * w['k_V']
+    ES_ss = W_raw[sl["E"], sl["S"]]
+    SE_ss = W_raw[sl["S"], sl["E"]]
+    EV_ss = W_raw[sl["E"], sl["V"]]
+    VE_ss = W_raw[sl["V"], sl["E"]]
+    PS_ss = W_raw[sl["P"], sl["S"]]
+    SP_ss = W_raw[sl["S"], sl["P"]]
+    PV_ss = W_raw[sl["P"], sl["V"]]
+    VP_ss = W_raw[sl["V"], sl["P"]]
+    SS_ss = W_raw[sl["S"], sl["S"]]
+    SV_ss = W_raw[sl["S"], sl["V"]]
+    VS_ss = W_raw[sl["V"], sl["S"]]
+    VV_ss = W_raw[sl["V"], sl["V"]]
+
+    fpS = cfg.pop["S"].n * cfg.pop["S"].k
+    fpV = cfg.pop["V"].n * cfg.pop["V"].k
     f_prime_diag = np.block([
         [fpS * np.eye(N_S), np.zeros((N_S, N_V))],
         [np.zeros((N_V, N_S)), fpV * np.eye(N_V)],
@@ -189,121 +200,117 @@ def build_connectivity(cfg, scale_E=1, scale_P=1, scale_S=1, scale_V=1):
     PE_ss = w_rr[N_E:, :N_E]
     PP_ss = w_rr[N_E:, N_E:]
 
-    return dict(
-        N_E=N_E, N_P=N_P, N_S=N_S, N_V=N_V,
-        N_input=N_input, gl=gl, scale_grid=scale_grid,
-        input_tuning=input_tuning, ff_w_E=ff_w_E, ff_w_P=ff_w_P,
-        EE_ss=EE_ss, EP_ss=EP_ss, PE_ss=PE_ss, PP_ss=PP_ss,
-        ES_ss=ES_ss, SE_ss=SE_ss, EV_ss=EV_ss, VE_ss=VE_ss,
-        PV_ss=PV_ss, VP_ss=VP_ss, VS_ss=VS_ss, SV_ss=SV_ss,
-        SS_ss=SS_ss, VV_ss=VV_ss, SP_ss=SP_ss, PS_ss=PS_ss,
+    W = np.block([
+        [EE_ss, -EP_ss, -ES_ss, -EV_ss],
+        [PE_ss, -PP_ss, -PS_ss, -PV_ss],
+        [SE_ss, -SP_ss, -SS_ss, -SV_ss],
+        [VE_ss, -VP_ss, -VS_ss, -VV_ss],
+    ])
+
+    return Conn(
+        N_E=N_E,
+        N_P=N_P,
+        N_S=N_S,
+        N_V=N_V,
+        N_input=N_input,
+        gl=gl,
+        scale_grid=scale_grid,
+        input_tuning=input_tuning,
+        ff_w_E=ff_w_E,
+        ff_w_P=ff_w_P,
+        W=W,
     )
 
 
 # ── Simulation ────────────────────────────────────────────────
 
 
-def run_simulation(cfg, conn, label=''):
+def run_simulation(
+    cfg: Config,
+    conn: Conn,
+    label: str = "",
+) -> SimResult:
     """
-    Run SSN dynamics across all stimulus sizes.
-    Returns (x_phys, y_E_trial, y_P_trial, y_S_trial, y_V_trial)
-    where each y_X_trial has shape (N_sizes, N_X).
+    Run SSN dynamics across all stimulus sizes (batched).
+    Returns SimResult with x_phys and rates dict.
     """
-    N_E, N_P = conn['N_E'], conn['N_P']
-    N_S, N_V = conn['N_S'], conn['N_V']
-    gl = conn['gl']
+    sizes = conn.sizes
+    N_E, N_P, N_S, N_V = sizes["E"], sizes["P"], sizes["S"], sizes["V"]
+    N_total = conn.N_total
+    gl = conn.gl
+    trial_length = cfg.trial_length
+    c_max = cfg.c_max
 
-    EE_ss, EP_ss = conn['EE_ss'], conn['EP_ss']
-    PE_ss, PP_ss = conn['PE_ss'], conn['PP_ss']
-    ES_ss, SE_ss = conn['ES_ss'], conn['SE_ss']
-    EV_ss, VE_ss = conn['EV_ss'], conn['VE_ss']
-    PV_ss, VP_ss = conn['PV_ss'], conn['VP_ss']
-    VS_ss, SV_ss = conn['VS_ss'], conn['SV_ss']
-    SS_ss, VV_ss = conn['SS_ss'], conn['VV_ss']
-    SP_ss, PS_ss = conn['SP_ss'], conn['PS_ss']
-    input_tuning = conn['input_tuning']
-    ff_w_E, ff_w_P = conn['ff_w_E'], conn['ff_w_P']
-
-    e_x_E, e_x_P = cfg['e_x_E'], cfg['e_x_P']
-    e_x_S, e_x_V = cfg['e_x_S'], cfg['e_x_V']
-    k_E, k_P = cfg['k_E'], cfg['k_P']
-    k_S, k_V = cfg['k_S'], cfg['k_V']
-    n_E, n_P = cfg['n_E'], cfg['n_P']
-    n_S, n_V = cfg['n_S'], cfg['n_V']
-    trial_length = cfg['trial_length']
-    c_max = cfg['c_max']
-
-    sizes_phys = cfg['sizes_phys']
-    sizes_grid = (sizes_phys * conn['scale_grid']).astype(int)
+    sizes_phys = cfg.sizes_phys
+    sizes_grid = (sizes_phys * conn.scale_grid).astype(int)
     N_sizes = len(sizes_grid)
-    count = N_sizes * trial_length
-
-    y_E_trial = np.zeros((N_sizes, N_E))
-    y_P_trial = np.zeros((N_sizes, N_P))
-    y_S_trial = np.zeros((N_sizes, N_S))
-    y_V_trial = np.zeros((N_sizes, N_V))
-
-    x_E = np.zeros(N_E); x_P = np.zeros(N_P)
-    x_S = np.zeros(N_S); x_V = np.zeros(N_V)
-    y_E = np.zeros(N_E); y_P = np.zeros(N_P)
-    y_S = np.zeros(N_S); y_V = np.zeros(N_V)
-    trial_t = 0; trial_id = 0
 
     xv = np.linspace(-gl // 2, gl // 2, gl)
 
-    for t in tqdm(range(count), desc=label, leave=False):
-        if t == trial_t:
-            delta_d = sizes_grid[trial_id]
-            x_E[:] = 0; x_P[:] = 0; x_S[:] = 0; x_V[:] = 0
-            y_E[:] = 0; y_P[:] = 0; y_S[:] = 0; y_V[:] = 0
+    xv_bc = xv[:, None]
+    sz_bc = sizes_grid[None, :]
+    all_stim = (
+        np.heaviside(xv_bc + sz_bc, 1)
+        * (1 - np.heaviside(xv_bc - sz_bc, 1))
+        * c_max
+    )
 
-            stim = (np.heaviside(xv + delta_d, 1)
-                    * (1 - np.heaviside(xv - delta_d, 1)) * c_max)
-            y_input = input_tuning @ stim
-            x_in_E = (ff_w_E @ y_input).ravel()
-            x_in_P = (ff_w_P @ y_input).ravel()
-            x_in_S = np.zeros(N_S)
-            x_in_V = np.zeros(N_V)
+    y_input = conn.input_tuning @ all_stim
+    X_in_E = np.maximum(conn.ff_w_E @ y_input, 0)
+    X_in_P = np.maximum(conn.ff_w_P @ y_input, 0)
+    X_in = np.vstack([
+        X_in_E,
+        X_in_P,
+        np.zeros((N_S, N_sizes)),
+        np.zeros((N_V, N_sizes)),
+    ])
 
-            trial_t += trial_length
-            trial_id += 1
+    eps = np.concatenate([np.full(sizes[p], cfg.pop[p].eps) for p in POPS])
+    k_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].k) for p in POPS])
+    n_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].n) for p in POPS])
 
-        x_E += e_x_E * (-x_E + EE_ss @ y_E - EP_ss @ y_P - ES_ss @ y_S - EV_ss @ y_V + x_in_E)
-        y_E = k_E * np.maximum(x_E, 0) ** n_E
+    X = np.zeros((N_total, N_sizes))
+    Y = np.zeros((N_total, N_sizes))
 
-        x_P += e_x_P * (-x_P + PE_ss @ y_E - PP_ss @ y_P - PS_ss @ y_S - PV_ss @ y_V + x_in_P)
-        y_P = k_P * np.maximum(x_P, 0) ** n_P
+    eps_bc = eps[:, None]
+    k_bc = k_vec[:, None]
+    n_bc = n_vec[:, None]
 
-        x_S += e_x_S * (-x_S + SE_ss @ y_E - SP_ss @ y_P - SS_ss @ y_S - SV_ss @ y_V + x_in_S)
-        y_S = k_S * np.maximum(x_S, 0) ** n_S
+    for t in tqdm(range(trial_length), desc=label, leave=False):
+        dX = eps_bc * (-X + conn.W @ Y + X_in)
+        X = X + dX
+        Y = k_bc * np.maximum(X, 0) ** n_bc
 
-        x_V += e_x_V * (-x_V + VE_ss @ y_E - VP_ss @ y_P - VS_ss @ y_S - VV_ss @ y_V + x_in_V)
-        y_V = k_V * np.maximum(x_V, 0) ** n_V
+    cu = np.cumsum([0, N_E, N_P, N_S, N_V])
+    rates = {
+        "E": Y[cu[0] : cu[1]].T,
+        "P": Y[cu[1] : cu[2]].T,
+        "S": Y[cu[2] : cu[3]].T,
+        "V": Y[cu[3] : cu[4]].T,
+    }
 
-        if t == trial_t - 1:
-            y_E_trial[trial_id - 1] = y_E
-            y_P_trial[trial_id - 1] = y_P
-            y_S_trial[trial_id - 1] = y_S
-            y_V_trial[trial_id - 1] = y_V
-
-    x_phys = sizes_phys * 2
-    return x_phys, y_E_trial, y_P_trial, y_S_trial, y_V_trial
+    return SimResult(x_phys=sizes_phys * 2, rates=rates)
 
 
-def run_config(scale_E=1, scale_P=1, scale_S=1, scale_V=1, cfg=None, label=''):
-    """Build connectivity + simulate. Returns centre-neuron tuning curves."""
+def run_config(
+    scale_E: float = 1,
+    scale_P: float = 1,
+    scale_S: float = 1,
+    scale_V: float = 1,
+    cfg: Optional[Config] = None,
+    label: str = "",
+) -> SimResult:
+    """Build connectivity + simulate. Returns SimResult with centre-neuron curves."""
     if cfg is None:
         cfg = default_config()
     conn = build_connectivity(cfg, scale_E, scale_P, scale_S, scale_V)
-    x_phys, yEt, yPt, ySt, yVt = run_simulation(cfg, conn, label=label)
-    NE, NP, NS, NV = conn['N_E'], conn['N_P'], conn['N_S'], conn['N_V']
-    return x_phys, yEt[:, NE // 2], yPt[:, NP // 2], ySt[:, NS // 2], yVt[:, NV // 2]
+    return run_simulation(cfg, conn, label=label)
 
 
 # ── Suppression Index ─────────────────────────────────────────
 
 
-def compute_SI(yE):
+def compute_SI(yE: np.ndarray) -> float:
     peak = np.max(yE)
     return 1 - yE[-1] / peak if peak > 0 else 0.0
 
@@ -311,83 +318,24 @@ def compute_SI(yE):
 # ── Suppression experiment ────────────────────────────────────
 
 
-def run_suppression_experiment(cfg):
+def run_suppression_experiment(cfg: Config) -> dict[str, dict]:
     """
     Build connectivity once (all populations active), then run dynamics
     three times: active, k_S=0, k_V=0.
+    Returns dict[label -> plot_dict] for compatibility with plotting.
     """
     conn = build_connectivity(cfg, 1, 1, 1, 1)
-    NE, NP, NS, NV = conn['N_E'], conn['N_P'], conn['N_S'], conn['N_V']
-    ctr = lambda N: N // 2
 
     results = {}
-    for label, k_S_mult, k_V_mult in [('active', 1, 1),
-                                       ('SOM_off', 0, 1),
-                                       ('VIP_off', 1, 0)]:
-        cfg_run = cfg.copy()
-        cfg_run['k_S'] = cfg['k_S'] * k_S_mult
-        cfg_run['k_V'] = cfg['k_V'] * k_V_mult
-        xp, yEt, yPt, ySt, yVt = run_simulation(cfg_run, conn, label=label)
-        results[label] = dict(
-            x=xp,
-            yE=yEt[:, ctr(NE)], yP=yPt[:, ctr(NP)],
-            yS=ySt[:, ctr(NS)], yV=yVt[:, ctr(NV)],
-        )
+    for label, k_S_mult, k_V_mult in [
+        ("active", 1, 1),
+        ("SOM_off", 0, 1),
+        ("VIP_off", 1, 0),
+    ]:
+        new_pop = dict(cfg.pop)
+        new_pop["S"] = replace(cfg.pop["S"], k=cfg.pop["S"].k * k_S_mult)
+        new_pop["V"] = replace(cfg.pop["V"], k=cfg.pop["V"].k * k_V_mult)
+        cfg_run = replace(cfg, pop=new_pop)
+        sim = run_simulation(cfg_run, conn, label=label)
+        results[label] = sim.to_plot_dict()
     return results
-
-
-# ── Main ──────────────────────────────────────────────────────
-
-
-def main():
-    import os
-    from ssn_core.plotting import (
-        plot_baseline, plot_suppression_raw,
-        plot_suppression_normalised, plot_SI_bar,
-    )
-
-    cfg = default_config()
-
-    out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'figures')
-    os.makedirs(out_dir, exist_ok=True)
-
-    # 1. Baseline
-    print('Running baseline simulation ...')
-    x_phys, yE, yP, yS, yV = run_config(cfg=cfg, label='Baseline')
-    SI_base = compute_SI(yE)
-    print(f'  Baseline SI = {SI_base:.4f}')
-    plot_baseline(x_phys, yE, yP, yS, yV, cfg,
-                  save_path=os.path.join(out_dir, 'baseline_tuning.png'))
-
-    # 2. Suppression experiment
-    print('\nRunning suppression experiment ...')
-    res = run_suppression_experiment(cfg)
-
-    SI_active = compute_SI(res['active']['yE'])
-    SI_som_off = compute_SI(res['SOM_off']['yE'])
-    SI_vip_off = compute_SI(res['VIP_off']['yE'])
-
-    print('\n' + '=' * 50)
-    print('Suppression Index (PYR)')
-    print('=' * 50)
-    print(f'  Active (all ON):   SI = {SI_active:.4f}')
-    print(f'  SOM suppressed:    SI = {SI_som_off:.4f}'
-          f'   (Δ = {SI_som_off - SI_active:+.4f})'
-          f'   Reduction: {(SI_active - SI_som_off) / SI_active:.4f}')
-    print(f'  VIP suppressed:    SI = {SI_vip_off:.4f}'
-          f'   (Δ = {SI_vip_off - SI_active:+.4f})'
-          f'   Reduction: {(SI_active - SI_vip_off) / SI_active:.4f}')
-
-    # 3. Plots
-    plot_suppression_raw(res, cfg,
-                         save_path=os.path.join(out_dir, 'suppression_raw.png'))
-    plot_suppression_normalised(res, option='A',
-                                save_path=os.path.join(out_dir, 'suppression_normalised.png'))
-    plot_SI_bar(SI_active, SI_som_off, SI_vip_off,
-                save_path=os.path.join(out_dir, 'suppression_SI_bar.png'))
-
-    print(f'\nFigures saved to {out_dir}/')
-
-
-if __name__ == '__main__':
-    main()
