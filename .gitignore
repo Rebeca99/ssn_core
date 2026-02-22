@@ -11,3 +11,4 @@ wheels/
 
 # Hydra outputs
 logs/
+wandb/

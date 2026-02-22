@@ -210,21 +210,20 @@ def _wandb_enabled(cfg: DictConfig) -> bool:
     return bool(logger_cfg and logger_cfg.get("enabled", True))
 
 
-def _log_curves_to_wandb(wandb, label: str, plot_dict: dict) -> None:
-    """Log a single condition's tuning curves as a wandb.Table."""
-    x = plot_dict["x"]
-    table = wandb.Table(
-        columns=["stimulus_size", "E", "P", "S", "V"],
-        data=[
-            [float(x[i]),
-             float(plot_dict["yE"][i]),
-             float(plot_dict["yP"][i]),
-             float(plot_dict["yS"][i]),
-             float(plot_dict["yV"][i])]
-            for i in range(len(x))
-        ],
-    )
-    wandb.log({f"curves/{label}": table})
+def _log_curves_to_wandb(wandb, all_curves: dict) -> None:
+    """Log all conditions' tuning curves as native W&B line metrics."""
+    wandb.define_metric("stimulus_size")
+    wandb.define_metric("curves/*", step_metric="stimulus_size")
+
+    n_points = len(next(iter(all_curves.values()))["x"])
+    for i in range(n_points):
+        row = {"stimulus_size": float(next(iter(all_curves.values()))["x"][i])}
+        for label, plot_dict in all_curves.items():
+            row[f"curves/{label}/E"] = float(plot_dict["yE"][i])
+            row[f"curves/{label}/P"] = float(plot_dict["yP"][i])
+            row[f"curves/{label}/S"] = float(plot_dict["yS"][i])
+            row[f"curves/{label}/V"] = float(plot_dict["yV"][i])
+        wandb.log(row)
 
 
 @hydra.main(version_base="1.3", config_path=CONFIG_PATH, config_name="config")
@@ -257,8 +256,8 @@ def main(cfg: DictConfig) -> Optional[float]:
 
         wandb.log(metrics)
 
-        for label, plot_dict in all_curves.items():
-            _log_curves_to_wandb(wandb, label, plot_dict)
+        if all_curves:
+            _log_curves_to_wandb(wandb, all_curves)
 
         if cfg.get("save_figures", False):
             for fname in [
