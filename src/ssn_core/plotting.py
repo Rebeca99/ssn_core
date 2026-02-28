@@ -84,6 +84,7 @@ def plot_suppression_normalised(res, save_path=None, option='A', interactive=Tru
     option='B': both normalised to the active peak (gain + shape change).
     """
     conditions = [('SOM_off', 'SOM suppressed'), ('VIP_off', 'VIP suppressed')]
+    panel_letters = ['a.', 'b.']
 
     fig, axs = plt.subplots(4, 2, figsize=(14, 14), sharex=True)
 
@@ -114,6 +115,8 @@ def plot_suppression_normalised(res, save_path=None, option='A', interactive=Tru
                 ax.set_ylabel(f'Norm. {plbl} rate', fontsize=14)
             if row == 0:
                 ax.set_title(cond_title, fontsize=16, pad=8)
+                ax.text(-0.15, 1.15, panel_letters[col], transform=ax.transAxes,
+                        fontsize=20, fontweight='bold', va='top')
                 ax.legend(fontsize=10, frameon=False)
 
         axs[3, col].set_xlabel('Stimulus size (diameter)', fontsize=14)
