@@ -50,7 +50,7 @@ class Config:
     w_EP_eff: float = 1.84
     w_PE_eff: float = 3.35
     w_PP_eff: float = 1.44
-    w_SE: float = 0.4 * 1.25 * 2.235
+    w_SE: float = 1.1175
     w_VE: float = 0.6 - 0.15 - 0.15 - 0.0535
     w_SV: float = (0.6 + 0.4 + 0.9 + 0.2 + 0.03 + 0.075 + 0.02 * 2) * 9 / 4.35
     w_VS: float = (0.4 * 2 + 0.5 + 0.25 + 0.15 + 0.7 + 0.75 - 0.55) / 3.2
@@ -65,6 +65,7 @@ class Config:
     pop: dict[str, PopParams] = field(default_factory=_default_pop)
     trial_length: int = 1000
     c_max: float = 0.7
+    stim_train_sd: float = 30
     sizes_phys: np.ndarray = None
 
     def __post_init__(self):

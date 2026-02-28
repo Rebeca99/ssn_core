@@ -37,7 +37,9 @@ pop:
 
 trial_length: 1000
 c_max: 0.7
+stim_train_sd: 30
 sizes_phys_max: 45
+sizes_phys_step: 1
 
 # Scale factors for connectivity
 scale_E: 1.0

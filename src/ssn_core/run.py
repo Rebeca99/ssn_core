@@ -42,7 +42,8 @@ def build_config(cfg: DictConfig) -> Config:
         for name, p in pop_cfg.items()
     }
     sizes_phys_max = int(m.get("sizes_phys_max", 45))
-    sizes_phys = np.arange(0, sizes_phys_max, 1)
+    sizes_phys_step = int(m.get("sizes_phys_step", 1))
+    sizes_phys = np.arange(0, sizes_phys_max, sizes_phys_step)
 
     return Config(
         N_E_base=int(m.N_E_base),
@@ -73,6 +74,7 @@ def build_config(cfg: DictConfig) -> Config:
         pop=pop,
         trial_length=int(m.trial_length),
         c_max=float(m.c_max),
+        stim_train_sd=float(m.stim_train_sd),
         sizes_phys=sizes_phys,
     )
 

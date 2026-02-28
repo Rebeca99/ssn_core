@@ -125,7 +125,7 @@ def build_connectivity(
     SOM_tuning = make_kernels(N_S, gl, sd["S"], scale_grid)
     VIP_tuning = make_kernels(N_V, gl, sd["V"], scale_grid)
 
-    dd0 = 30 * scale_grid
+    dd0 = cfg.stim_train_sd * scale_grid
     stim0 = classical_stimulus(dd0, gl, 1.0, N_input)
     p_input = input_tuning @ stim0.T
     p_E = np.maximum(ff_w_E @ p_input, 0)
