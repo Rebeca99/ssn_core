@@ -288,8 +288,183 @@ def run_simulation(
         "S": Y[cu[2] : cu[3]].T,
         "V": Y[cu[3] : cu[4]].T,
     }
+    membrane = {
+        "E": X[cu[0] : cu[1]].T,
+        "P": X[cu[1] : cu[2]].T,
+        "S": X[cu[2] : cu[3]].T,
+        "V": X[cu[3] : cu[4]].T,
+    }
 
-    return SimResult(x_phys=sizes_phys * 2, rates=rates)
+    return SimResult(x_phys=sizes_phys * 2, rates=rates, membrane=membrane)
+
+
+def run_simulation_tangent(
+    cfg: Config,
+    conn: Conn,
+    label: str = "",
+) -> SimResult:
+    """
+    Like run_simulation but SOM and VIP use the tangent-line activation:
+        y = max(2*k*x - k, 0)
+    This is the linearization the balance condition implicitly assumes at x=1.
+    E and PV keep their normal power-law activation.
+    """
+    sizes = conn.sizes
+    N_E, N_P, N_S, N_V = sizes["E"], sizes["P"], sizes["S"], sizes["V"]
+    N_total = conn.N_total
+    gl = conn.gl
+    trial_length = cfg.trial_length
+    c_max = cfg.c_max
+
+    sizes_phys = cfg.sizes_phys
+    sizes_grid = (sizes_phys * conn.scale_grid).astype(int)
+    N_sizes = len(sizes_grid)
+
+    xv = np.linspace(-gl // 2, gl // 2, gl)
+    xv_bc = xv[:, None]
+    sz_bc = sizes_grid[None, :]
+    all_stim = (
+        np.heaviside(xv_bc + sz_bc, 1)
+        * (1 - np.heaviside(xv_bc - sz_bc, 1))
+        * c_max
+    )
+
+    y_input = conn.input_tuning @ all_stim
+    X_in_E = np.maximum(conn.ff_w_E @ y_input, 0)
+    X_in_P = np.maximum(conn.ff_w_P @ y_input, 0)
+    X_in = np.vstack([
+        X_in_E,
+        X_in_P,
+        np.zeros((N_S, N_sizes)),
+        np.zeros((N_V, N_sizes)),
+    ])
+
+    eps = np.concatenate([np.full(sizes[p], cfg.pop[p].eps) for p in POPS])
+    k_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].k) for p in POPS])
+    n_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].n) for p in POPS])
+
+    X = np.zeros((N_total, N_sizes))
+    Y = np.zeros((N_total, N_sizes))
+
+    eps_bc = eps[:, None]
+    k_bc = k_vec[:, None]
+    n_bc = n_vec[:, None]
+
+    cu_S_start = N_E + N_P
+    cu_V_start = cu_S_start + N_S
+
+    k_S = cfg.pop["S"].k
+    k_V = cfg.pop["V"].k
+
+    for t in tqdm(range(trial_length), desc=label, leave=False):
+        dX = eps_bc * (-X + conn.W @ Y + X_in)
+        X = X + dX
+        Y = k_bc * np.maximum(X, 0) ** n_bc
+        # Override SOM: y = max(2*k_S*x - k_S, 0)
+        X_S = X[cu_S_start:cu_S_start + N_S, :]
+        Y[cu_S_start:cu_S_start + N_S, :] = np.maximum(2 * k_S * X_S - k_S, 0)
+        # Override VIP: y = max(2*k_V*x - k_V, 0)
+        X_V = X[cu_V_start:cu_V_start + N_V, :]
+        Y[cu_V_start:cu_V_start + N_V, :] = np.maximum(2 * k_V * X_V - k_V, 0)
+
+    cu = np.cumsum([0, N_E, N_P, N_S, N_V])
+    rates = {
+        "E": Y[cu[0] : cu[1]].T,
+        "P": Y[cu[1] : cu[2]].T,
+        "S": Y[cu[2] : cu[3]].T,
+        "V": Y[cu[3] : cu[4]].T,
+    }
+    membrane = {
+        "E": X[cu[0] : cu[1]].T,
+        "P": X[cu[1] : cu[2]].T,
+        "S": X[cu[2] : cu[3]].T,
+        "V": X[cu[3] : cu[4]].T,
+    }
+
+    return SimResult(x_phys=sizes_phys * 2, rates=rates, membrane=membrane)
+
+
+def run_simulation_unrectified_sv(
+    cfg: Config,
+    conn: Conn,
+    label: str = "",
+) -> SimResult:
+    """
+    Like run_simulation but SOM and VIP use pure linear activation y = k*x
+    (no rectification, no power-law). Allows negative firing rates.
+    E and PV keep their normal power-law activation.
+    """
+    sizes = conn.sizes
+    N_E, N_P, N_S, N_V = sizes["E"], sizes["P"], sizes["S"], sizes["V"]
+    N_total = conn.N_total
+    gl = conn.gl
+    trial_length = cfg.trial_length
+    c_max = cfg.c_max
+
+    sizes_phys = cfg.sizes_phys
+    sizes_grid = (sizes_phys * conn.scale_grid).astype(int)
+    N_sizes = len(sizes_grid)
+
+    xv = np.linspace(-gl // 2, gl // 2, gl)
+    xv_bc = xv[:, None]
+    sz_bc = sizes_grid[None, :]
+    all_stim = (
+        np.heaviside(xv_bc + sz_bc, 1)
+        * (1 - np.heaviside(xv_bc - sz_bc, 1))
+        * c_max
+    )
+
+    y_input = conn.input_tuning @ all_stim
+    X_in_E = np.maximum(conn.ff_w_E @ y_input, 0)
+    X_in_P = np.maximum(conn.ff_w_P @ y_input, 0)
+    X_in = np.vstack([
+        X_in_E,
+        X_in_P,
+        np.zeros((N_S, N_sizes)),
+        np.zeros((N_V, N_sizes)),
+    ])
+
+    eps = np.concatenate([np.full(sizes[p], cfg.pop[p].eps) for p in POPS])
+    k_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].k) for p in POPS])
+    n_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].n) for p in POPS])
+
+    X = np.zeros((N_total, N_sizes))
+    Y = np.zeros((N_total, N_sizes))
+
+    eps_bc = eps[:, None]
+    k_bc = k_vec[:, None]
+    n_bc = n_vec[:, None]
+
+    cu_S_start = N_E + N_P
+    cu_V_start = cu_S_start + N_S
+
+    k_S = cfg.pop["S"].k
+    k_V = cfg.pop["V"].k
+
+    for t in tqdm(range(trial_length), desc=label, leave=False):
+        dX = eps_bc * (-X + conn.W @ Y + X_in)
+        X = X + dX
+        Y = k_bc * np.maximum(X, 0) ** n_bc
+        # Override SOM: y = k_S * x (no rectification)
+        Y[cu_S_start:cu_S_start + N_S, :] = k_S * X[cu_S_start:cu_S_start + N_S, :]
+        # Override VIP: y = k_V * x (no rectification)
+        Y[cu_V_start:cu_V_start + N_V, :] = k_V * X[cu_V_start:cu_V_start + N_V, :]
+
+    cu = np.cumsum([0, N_E, N_P, N_S, N_V])
+    rates = {
+        "E": Y[cu[0] : cu[1]].T,
+        "P": Y[cu[1] : cu[2]].T,
+        "S": Y[cu[2] : cu[3]].T,
+        "V": Y[cu[3] : cu[4]].T,
+    }
+    membrane = {
+        "E": X[cu[0] : cu[1]].T,
+        "P": X[cu[1] : cu[2]].T,
+        "S": X[cu[2] : cu[3]].T,
+        "V": X[cu[3] : cu[4]].T,
+    }
+
+    return SimResult(x_phys=sizes_phys * 2, rates=rates, membrane=membrane)
 
 
 def run_config(
@@ -305,6 +480,258 @@ def run_config(
         cfg = default_config()
     conn = build_connectivity(cfg, scale_E, scale_P, scale_S, scale_V)
     return run_simulation(cfg, conn, label=label)
+
+
+def _kill_vip(cfg: Config) -> Config:
+    """Return a copy of cfg with k_V=0 (VIP silenced)."""
+    new_pop = dict(cfg.pop)
+    new_pop["V"] = replace(cfg.pop["V"], k=0.0)
+    return replace(cfg, pop=new_pop)
+
+
+def run_simulation_som_bias(
+    cfg: Config,
+    conn: Conn,
+    label: str = "",
+) -> SimResult:
+    """
+    Like run_simulation but with an inverse-sigmoid bias on SOM activation.
+
+    At small stimulus sizes the bias suppresses SOM (mimicking VIP inhibition).
+    At large sizes the bias vanishes and SOM fires normally.
+
+    bias(x_S, size) = x_S * (1 - sigmoid(size))
+    y_S = k_S * max(x_S - bias, 0)^n_S = k_S * max(x_S * sigmoid, 0)^n_S
+    """
+    sizes = conn.sizes
+    N_E, N_P, N_S, N_V = sizes["E"], sizes["P"], sizes["S"], sizes["V"]
+    N_total = conn.N_total
+    gl = conn.gl
+    trial_length = cfg.trial_length
+    c_max = cfg.c_max
+
+    sizes_phys = cfg.sizes_phys
+    sizes_grid = (sizes_phys * conn.scale_grid).astype(int)
+    N_sizes = len(sizes_grid)
+
+    xv = np.linspace(-gl // 2, gl // 2, gl)
+    xv_bc = xv[:, None]
+    sz_bc = sizes_grid[None, :]
+    all_stim = (
+        np.heaviside(xv_bc + sz_bc, 1)
+        * (1 - np.heaviside(xv_bc - sz_bc, 1))
+        * c_max
+    )
+
+    y_input = conn.input_tuning @ all_stim
+    X_in_E = np.maximum(conn.ff_w_E @ y_input, 0)
+    X_in_P = np.maximum(conn.ff_w_P @ y_input, 0)
+    X_in = np.vstack([
+        X_in_E,
+        X_in_P,
+        np.zeros((N_S, N_sizes)),
+        np.zeros((N_V, N_sizes)),
+    ])
+
+    eps = np.concatenate([np.full(sizes[p], cfg.pop[p].eps) for p in POPS])
+    k_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].k) for p in POPS])
+    n_vec = np.concatenate([np.full(sizes[p], cfg.pop[p].n) for p in POPS])
+
+    X = np.zeros((N_total, N_sizes))
+    Y = np.zeros((N_total, N_sizes))
+
+    eps_bc = eps[:, None]
+    k_bc = k_vec[:, None]
+    n_bc = n_vec[:, None]
+
+    # Precompute sigmoid gate per stimulus size: shape (N_sizes,)
+    sigmoid = 1.0 / (
+        1.0 + np.exp(-cfg.som_bias_steepness * (sizes_phys - cfg.som_bias_transition))
+    )
+
+    cu_S_start = N_E + N_P
+    cu_S_end = cu_S_start + N_S
+
+    for t in tqdm(range(trial_length), desc=label, leave=False):
+        dX = eps_bc * (-X + conn.W @ Y + X_in)
+        X = X + dX
+        Y = k_bc * np.maximum(X, 0) ** n_bc
+        # Override SOM: y_S = k_S * max(x_S * sigmoid, 0)^n_S
+        X_S = X[cu_S_start:cu_S_end, :]
+        Y[cu_S_start:cu_S_end, :] = (
+            k_bc[cu_S_start:cu_S_end, :]
+            * np.maximum(X_S * sigmoid[None, :], 0) ** n_bc[cu_S_start:cu_S_end, :]
+        )
+
+    cu = np.cumsum([0, N_E, N_P, N_S, N_V])
+    rates = {
+        "E": Y[cu[0] : cu[1]].T,
+        "P": Y[cu[1] : cu[2]].T,
+        "S": Y[cu[2] : cu[3]].T,
+        "V": Y[cu[3] : cu[4]].T,
+    }
+    memb = {
+        "E": X[cu[0] : cu[1]].T,
+        "P": X[cu[1] : cu[2]].T,
+        "S": X[cu[2] : cu[3]].T,
+        "V": X[cu[3] : cu[4]].T,
+    }
+
+    return SimResult(x_phys=sizes_phys * 2, rates=rates, membrane=memb)
+
+
+def run_bias_experiment(cfg: Config) -> dict[str, dict]:
+    """
+    3-population experiment (E, PV, SOM) with VIP replaced by sigmoid bias.
+
+    Conditions:
+      active   – SOM has inverse-sigmoid bias (VIP contribution modeled)
+      SOM_off  – SOM silenced (k_S=0)
+      VIP_off  – SOM without bias (no VIP contribution, pure network-driven SOM)
+    """
+    no_vip = _kill_vip(cfg)
+    conn = build_connectivity(no_vip, 1, 1, 1, 1)
+
+    active_sim = run_simulation_som_bias(no_vip, conn, label="bias_active")
+
+    som_off_pop = dict(no_vip.pop)
+    som_off_pop["S"] = replace(no_vip.pop["S"], k=0.0)
+    som_off_cfg = replace(no_vip, pop=som_off_pop)
+    som_off_sim = run_simulation(som_off_cfg, conn, label="bias_SOM_off")
+
+    vip_off_sim = run_simulation(no_vip, conn, label="bias_VIP_off")
+
+    return {
+        "active": active_sim.to_plot_dict(),
+        "SOM_off": som_off_sim.to_plot_dict(),
+        "VIP_off": vip_off_sim.to_plot_dict(),
+    }
+
+
+# ── Dimensionality comparison experiments ─────────────────────
+
+
+def run_dimensionality_experiment(cfg: Config) -> dict:
+    """
+    Compare 2D (E+PV), 3D (E+PV+SOM), 4D (E+PV+SOM+VIP).
+    Uses linear SOM/VIP (n=1). Each model level builds its OWN connectivity
+    so the balance condition only folds in the populations that are present.
+    Returns {"4D": SimResult, "3D": SimResult, "2D": SimResult}.
+    """
+    lin_cfg = make_linear_sv_config(cfg)
+
+    # 4D: full model
+    conn_4d = build_connectivity(lin_cfg)
+    sim_4d = run_simulation(lin_cfg, conn_4d, label="4D")
+
+    # 3D: k_V=0 before building connectivity (VIP not in balance condition)
+    pop_3d = dict(lin_cfg.pop)
+    pop_3d["V"] = replace(lin_cfg.pop["V"], k=0.0)
+    cfg_3d = replace(lin_cfg, pop=pop_3d)
+    conn_3d = build_connectivity(cfg_3d)
+    sim_3d = run_simulation(cfg_3d, conn_3d, label="3D")
+
+    # 2D: k_S=0, k_V=0 (no balance condition correction)
+    pop_2d = dict(lin_cfg.pop)
+    pop_2d["S"] = replace(lin_cfg.pop["S"], k=0.0)
+    pop_2d["V"] = replace(lin_cfg.pop["V"], k=0.0)
+    cfg_2d = replace(lin_cfg, pop=pop_2d)
+    conn_2d = build_connectivity(cfg_2d)
+    sim_2d = run_simulation(cfg_2d, conn_2d, label="2D")
+
+    return {"4D": sim_4d, "3D": sim_3d, "2D": sim_2d}
+
+
+def run_som_comparison_experiment(cfg: Config, n_S: float) -> dict:
+    """
+    Compare 3D active, 3D SOM-off, and 2D for a given SOM nonlinearity.
+    The 3D model silences VIP (k_V=0) and builds connectivity that
+    folds SOM into the balance condition. The 2D model builds connectivity
+    with no SOM/VIP contribution at all.
+    Returns {"3D": SimResult, "3D_off": SimResult, "2D": SimResult, "n_S": float}.
+    """
+    # 3D config: set n_S, silence VIP
+    pop_3d = dict(cfg.pop)
+    pop_3d["S"] = replace(cfg.pop["S"], n=n_S)
+    pop_3d["V"] = replace(cfg.pop["V"], k=0.0)
+    cfg_3d = replace(cfg, pop=pop_3d)
+    conn_3d = build_connectivity(cfg_3d)
+
+    sim_3d = run_simulation(cfg_3d, conn_3d, label="3D")
+
+    # 3D SOM off: same connectivity, k_S=0 at runtime
+    pop_off = dict(cfg_3d.pop)
+    pop_off["S"] = replace(cfg_3d.pop["S"], k=0.0)
+    cfg_3d_off = replace(cfg_3d, pop=pop_off)
+    sim_3d_off = run_simulation(cfg_3d_off, conn_3d, label="3D; k_S=0")
+
+    # 2D: separate connectivity (no SOM/VIP in balance condition)
+    pop_2d = dict(cfg.pop)
+    pop_2d["S"] = replace(cfg.pop["S"], k=0.0)
+    pop_2d["V"] = replace(cfg.pop["V"], k=0.0)
+    cfg_2d = replace(cfg, pop=pop_2d)
+    conn_2d = build_connectivity(cfg_2d)
+    sim_2d = run_simulation(cfg_2d, conn_2d, label="2D")
+
+    return {"3D": sim_3d, "3D_off": sim_3d_off, "2D": sim_2d, "n_S": n_S}
+
+
+def make_linear_sv_config(cfg: Config) -> Config:
+    """Return a copy of cfg with n_S=1 and n_V=1 (linear SOM/VIP)."""
+    new_pop = dict(cfg.pop)
+    new_pop["S"] = replace(cfg.pop["S"], n=1.0)
+    new_pop["V"] = replace(cfg.pop["V"], n=1.0)
+    return replace(cfg, pop=new_pop)
+
+
+def make_linear_s_config(cfg: Config) -> Config:
+    """Return a copy of cfg with n_S=1 (linear SOM only)."""
+    new_pop = dict(cfg.pop)
+    new_pop["S"] = replace(cfg.pop["S"], n=1.0)
+    return replace(cfg, pop=new_pop)
+
+
+# ── Nonlinearity sweep ────────────────────────────────────────
+
+
+def sweep_nonlinearity(
+    cfg: Config,
+    n_values: np.ndarray,
+) -> dict:
+    """
+    Sweep n_S = n_V from linear to nonlinear, collecting:
+      - SI for active and SOM_off at each step
+      - Frobenius norm of the effective W_EE block (balance condition effect)
+    Connectivity is rebuilt at each n-value (fast); dynamics run twice per point.
+    """
+    SI_active = []
+    SI_som_off = []
+    W_EE_norms = []
+
+    for n_val in tqdm(n_values, desc="n_S sweep"):
+        new_pop = dict(cfg.pop)
+        new_pop["S"] = replace(cfg.pop["S"], n=n_val)
+        new_pop["V"] = replace(cfg.pop["V"], n=n_val)
+        sweep_cfg = replace(cfg, pop=new_pop)
+
+        conn = build_connectivity(sweep_cfg)
+        W_EE_norms.append(np.linalg.norm(conn.W[: conn.N_E, : conn.N_E], "fro"))
+
+        active_sim = run_simulation(sweep_cfg, conn, label="")
+        SI_active.append(compute_SI(active_sim.centre("E")))
+
+        som_off_pop = dict(sweep_cfg.pop)
+        som_off_pop["S"] = replace(sweep_cfg.pop["S"], k=0.0)
+        som_off_cfg = replace(sweep_cfg, pop=som_off_pop)
+        som_off_sim = run_simulation(som_off_cfg, conn, label="")
+        SI_som_off.append(compute_SI(som_off_sim.centre("E")))
+
+    return {
+        "n_values": np.asarray(n_values),
+        "SI_active": np.array(SI_active),
+        "SI_som_off": np.array(SI_som_off),
+        "W_EE_norm": np.array(W_EE_norms),
+    }
 
 
 # ── Suppression Index ─────────────────────────────────────────

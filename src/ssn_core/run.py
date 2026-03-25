@@ -6,6 +6,7 @@ Uses Hydra for config management and Weights & Biases for experiment tracking.
 import csv
 import logging
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
@@ -15,9 +16,26 @@ from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
 
 from ssn_core.config import Config, PopParams
-from ssn_core.model import compute_SI, run_config, run_suppression_experiment
+from ssn_core.model import (
+    build_connectivity,
+    compute_SI,
+    make_linear_s_config,
+    make_linear_sv_config,
+    run_bias_experiment,
+    run_config,
+    run_dimensionality_experiment,
+    run_simulation,
+    run_simulation_tangent,
+    run_simulation_unrectified_sv,
+    run_som_comparison_experiment,
+    run_suppression_experiment,
+    sweep_nonlinearity,
+)
 from ssn_core.plotting import (
     plot_baseline,
+    plot_dimensionality,
+    plot_linearization_analysis,
+    plot_som_comparison,
     plot_suppression_normalised,
     plot_suppression_raw,
     plot_SI_bar,
@@ -75,6 +93,8 @@ def build_config(cfg: DictConfig) -> Config:
         trial_length=int(m.trial_length),
         c_max=float(m.c_max),
         stim_train_sd=float(m.stim_train_sd),
+        som_bias_transition=float(m.get("som_bias_transition", 17.0)),
+        som_bias_steepness=float(m.get("som_bias_steepness", 0.3)),
         sizes_phys=sizes_phys,
     )
 
@@ -196,6 +216,262 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
                 interactive=False,
             )
 
+    if cfg.get("run_suppression", True):
+        log.info("Running linear SOM/VIP suppression experiment (n_S=1, n_V=1) ...")
+        linear_cfg = make_linear_sv_config(model_cfg)
+        res_lin = run_suppression_experiment(linear_cfg)
+
+        SI_active_lin = compute_SI(res_lin["active"]["yE"])
+        SI_som_off_lin = compute_SI(res_lin["SOM_off"]["yE"])
+        SI_vip_off_lin = compute_SI(res_lin["VIP_off"]["yE"])
+
+        metrics["SI_active_linear"] = SI_active_lin
+        metrics["SI_som_off_linear"] = SI_som_off_lin
+        metrics["SI_vip_off_linear"] = SI_vip_off_lin
+
+        log.info("=" * 50)
+        log.info("Suppression Index – linear SOM/VIP (PYR)")
+        log.info("=" * 50)
+        log.info(f"  Active (all ON):   SI = {SI_active_lin:.4f}")
+        log.info(
+            f"  SOM suppressed:    SI = {SI_som_off_lin:.4f}"
+            f"   (Δ = {SI_som_off_lin - SI_active_lin:+.4f})"
+        )
+        log.info(
+            f"  VIP suppressed:    SI = {SI_vip_off_lin:.4f}"
+            f"   (Δ = {SI_vip_off_lin - SI_active_lin:+.4f})"
+        )
+
+        for label in ("active", "SOM_off", "VIP_off"):
+            all_curves[f"{label}_linear"] = res_lin[label]
+            _save_curves_csv(
+                res_lin[label],
+                os.path.join(out_dir, f"curves_{label}_linear.csv"),
+            )
+
+        if cfg.get("save_figures", False):
+            plot_suppression_raw(
+                res_lin,
+                linear_cfg,
+                save_path=os.path.join(out_dir, "suppression_raw_linear.png"),
+                interactive=False,
+            )
+            plot_suppression_normalised(
+                res_lin,
+                option="A",
+                save_path=os.path.join(out_dir, "suppression_normalised_linear.png"),
+                interactive=False,
+            )
+            plot_SI_bar(
+                SI_active_lin,
+                SI_som_off_lin,
+                SI_vip_off_lin,
+                save_path=os.path.join(out_dir, "suppression_SI_bar_linear.png"),
+                interactive=False,
+            )
+
+    if cfg.get("run_bias", True):
+        log.info("Running 3-pop bias experiment (nonlinear SOM) ...")
+        res_bias = run_bias_experiment(model_cfg)
+
+        SI_active_bias = compute_SI(res_bias["active"]["yE"])
+        SI_som_off_bias = compute_SI(res_bias["SOM_off"]["yE"])
+        SI_vip_off_bias = compute_SI(res_bias["VIP_off"]["yE"])
+
+        metrics["SI_active_bias"] = SI_active_bias
+        metrics["SI_som_off_bias"] = SI_som_off_bias
+        metrics["SI_vip_off_bias"] = SI_vip_off_bias
+
+        log.info("=" * 50)
+        log.info("Suppression Index – 3-pop bias (PYR)")
+        log.info("=" * 50)
+        log.info(f"  Active (bias):     SI = {SI_active_bias:.4f}")
+        log.info(
+            f"  SOM suppressed:    SI = {SI_som_off_bias:.4f}"
+            f"   (Δ = {SI_som_off_bias - SI_active_bias:+.4f})"
+        )
+        log.info(
+            f"  VIP off (no bias): SI = {SI_vip_off_bias:.4f}"
+            f"   (Δ = {SI_vip_off_bias - SI_active_bias:+.4f})"
+        )
+
+        for label in ("active", "SOM_off", "VIP_off"):
+            all_curves[f"{label}_bias"] = res_bias[label]
+            _save_curves_csv(
+                res_bias[label],
+                os.path.join(out_dir, f"curves_{label}_bias.csv"),
+            )
+
+        if cfg.get("save_figures", False):
+            plot_suppression_raw(
+                res_bias,
+                model_cfg,
+                save_path=os.path.join(out_dir, "suppression_raw_bias.png"),
+                interactive=False,
+                show_vip=False,
+            )
+            plot_suppression_normalised(
+                res_bias,
+                option="A",
+                save_path=os.path.join(out_dir, "suppression_normalised_bias.png"),
+                interactive=False,
+                show_vip=False,
+            )
+            plot_SI_bar(
+                SI_active_bias,
+                SI_som_off_bias,
+                SI_vip_off_bias,
+                save_path=os.path.join(out_dir, "suppression_SI_bar_bias.png"),
+                interactive=False,
+            )
+
+    if cfg.get("run_bias", True):
+        log.info("Running 3-pop bias experiment (linear SOM, n_S=1) ...")
+        linear_s_cfg = make_linear_s_config(model_cfg)
+        res_bias_lin = run_bias_experiment(linear_s_cfg)
+
+        SI_active_bias_lin = compute_SI(res_bias_lin["active"]["yE"])
+        SI_som_off_bias_lin = compute_SI(res_bias_lin["SOM_off"]["yE"])
+        SI_vip_off_bias_lin = compute_SI(res_bias_lin["VIP_off"]["yE"])
+
+        metrics["SI_active_bias_linear"] = SI_active_bias_lin
+        metrics["SI_som_off_bias_linear"] = SI_som_off_bias_lin
+        metrics["SI_vip_off_bias_linear"] = SI_vip_off_bias_lin
+
+        log.info("=" * 50)
+        log.info("Suppression Index – 3-pop bias linear SOM (PYR)")
+        log.info("=" * 50)
+        log.info(f"  Active (bias):     SI = {SI_active_bias_lin:.4f}")
+        log.info(
+            f"  SOM suppressed:    SI = {SI_som_off_bias_lin:.4f}"
+            f"   (Δ = {SI_som_off_bias_lin - SI_active_bias_lin:+.4f})"
+        )
+        log.info(
+            f"  VIP off (no bias): SI = {SI_vip_off_bias_lin:.4f}"
+            f"   (Δ = {SI_vip_off_bias_lin - SI_active_bias_lin:+.4f})"
+        )
+
+        for label in ("active", "SOM_off", "VIP_off"):
+            all_curves[f"{label}_bias_linear"] = res_bias_lin[label]
+            _save_curves_csv(
+                res_bias_lin[label],
+                os.path.join(out_dir, f"curves_{label}_bias_linear.csv"),
+            )
+
+        if cfg.get("save_figures", False):
+            plot_suppression_raw(
+                res_bias_lin,
+                linear_s_cfg,
+                save_path=os.path.join(out_dir, "suppression_raw_bias_linear.png"),
+                interactive=False,
+                show_vip=False,
+            )
+            plot_suppression_normalised(
+                res_bias_lin,
+                option="A",
+                save_path=os.path.join(out_dir, "suppression_normalised_bias_linear.png"),
+                interactive=False,
+                show_vip=False,
+            )
+            plot_SI_bar(
+                SI_active_bias_lin,
+                SI_som_off_bias_lin,
+                SI_vip_off_bias_lin,
+                save_path=os.path.join(out_dir, "suppression_SI_bar_bias_linear.png"),
+                interactive=False,
+            )
+
+    if cfg.get("run_dimensionality", True):
+        log.info("Running dimensionality comparison (2D vs 3D vs 4D, linear SOM/VIP) ...")
+        dim_results = run_dimensionality_experiment(model_cfg)
+
+        if cfg.get("save_figures", False):
+            plot_dimensionality(
+                dim_results,
+                save_path=os.path.join(out_dir, "dimensionality.png"),
+                interactive=False,
+            )
+            log.info("  Saved dimensionality.png")
+
+        log.info("Running SOM comparison – linear (n_S=1) ...")
+        som_lin = run_som_comparison_experiment(model_cfg, n_S=1.0)
+
+        if cfg.get("save_figures", False):
+            plot_som_comparison(
+                som_lin,
+                save_path=os.path.join(out_dir, "som_comparison_linear.png"),
+                interactive=False,
+            )
+            log.info("  Saved som_comparison_linear.png")
+
+        log.info("Running SOM comparison – nonlinear (n_S=2) ...")
+        som_nl = run_som_comparison_experiment(model_cfg, n_S=2.0)
+
+        if cfg.get("save_figures", False):
+            plot_som_comparison(
+                som_nl,
+                save_path=os.path.join(out_dir, "som_comparison_nonlinear.png"),
+                interactive=False,
+            )
+            log.info("  Saved som_comparison_nonlinear.png")
+
+    if cfg.get("run_linearization_analysis", False):
+        log.info("Running linearization analysis (n_S sweep 1.0 → 2.0) ...")
+        n_steps = int(cfg.get("linearization_n_steps", 11))
+        n_values = np.linspace(1.0, 2.0, n_steps)
+
+        sweep = sweep_nonlinearity(model_cfg, n_values)
+
+        k_S = model_cfg.pop["S"].k
+        conn = build_connectivity(model_cfg)
+
+        som_off_pop = dict(model_cfg.pop)
+        som_off_pop["S"] = replace(model_cfg.pop["S"], k=0.0)
+        som_off_cfg = replace(model_cfg, pop=som_off_pop)
+
+        sims = {}
+
+        log.info("  Running nonlinear (n=2) active + SOM off ...")
+        sims["nonlinear"] = {
+            "active": run_simulation(model_cfg, conn, label="nl_active"),
+            "som_off": run_simulation(som_off_cfg, conn, label="nl_SOM_off"),
+        }
+
+        log.info("  Running linear (n=1) active + SOM off ...")
+        linear_cfg = make_linear_sv_config(model_cfg)
+        conn_lin = build_connectivity(linear_cfg)
+        lin_som_off_pop = dict(linear_cfg.pop)
+        lin_som_off_pop["S"] = replace(linear_cfg.pop["S"], k=0.0)
+        lin_som_off_cfg = replace(linear_cfg, pop=lin_som_off_pop)
+        sims["linear"] = {
+            "active": run_simulation(linear_cfg, conn_lin, label="lin_active"),
+            "som_off": run_simulation(lin_som_off_cfg, conn_lin, label="lin_SOM_off"),
+        }
+
+        log.info("  Running pure linear (no rectification) active + SOM off ...")
+        sims["pure_linear"] = {
+            "active": run_simulation_unrectified_sv(
+                linear_cfg, conn_lin, label="pure_active"
+            ),
+            "som_off": run_simulation(lin_som_off_cfg, conn_lin, label="pure_SOM_off"),
+        }
+
+        log.info("  Running tangent-line active + SOM off ...")
+        sims["tangent"] = {
+            "active": run_simulation_tangent(model_cfg, conn, label="tan_active"),
+            "som_off": run_simulation(som_off_cfg, conn, label="tan_SOM_off"),
+        }
+
+        if cfg.get("save_figures", False):
+            plot_linearization_analysis(
+                k_S=k_S,
+                sims=sims,
+                sweep=sweep,
+                save_path=os.path.join(out_dir, "linearization_analysis.png"),
+                interactive=False,
+            )
+            log.info("  Saved linearization_analysis.png")
+
     # Always save metrics as YAML (convert numpy scalars to plain floats)
     metrics_plain = {k: float(v) for k, v in metrics.items()}
     OmegaConf.save(
@@ -267,6 +543,19 @@ def main(cfg: DictConfig) -> Optional[float]:
                 "suppression_raw.png",
                 "suppression_normalised.png",
                 "suppression_SI_bar.png",
+                "suppression_raw_linear.png",
+                "suppression_normalised_linear.png",
+                "suppression_SI_bar_linear.png",
+                "suppression_raw_bias.png",
+                "suppression_normalised_bias.png",
+                "suppression_SI_bar_bias.png",
+                "suppression_raw_bias_linear.png",
+                "suppression_normalised_bias_linear.png",
+                "suppression_SI_bar_bias_linear.png",
+                "dimensionality.png",
+                "som_comparison_linear.png",
+                "som_comparison_nonlinear.png",
+                "linearization_analysis.png",
             ]:
                 path = os.path.join(out_dir, fname)
                 if os.path.exists(path):
