@@ -1,0 +1,62 @@
+# SSN model parameters lifted from the ssn_scaleup project
+# (run_size_tuning_big_patch.py, latest tuned values).
+#
+# Mapping: scaleup Gabor σ -> ssn_core sd_X_base (RF tuning widths).
+# Mapping: scaleup STIM_CONTRAST -> ssn_core c_max.
+# Mapping: scaleup W_* and POP_PARAMS -> identical names in ssn_core.
+#
+# Parameters with NO scaleup analogue (sd_input_base, stim_train_sd,
+# population sizes, som_bias_*) keep the original ssn_core defaults.
+#
+# Tested only at n_S = n_V = 2 (nonlinear) in scaleup; here the linear
+# variant is generated on-the-fly inside run_scaleup.py by zeroing n_S/n_V.
+
+N_E_base: 121
+N_P_base: 121
+N_S_base: 11
+N_V_base: 11
+N_input_base: 121          # kept at ssn_core default (PATCH_SIZE=120 in scaleup; 121 is plenty for 50px stim)
+sd_input_base: 0.525       # no scaleup analogue; ssn_core default
+sd_E_base: 2.1             # scaleup GABOR_SIGMA_E
+sd_S_base: 7.0             # scaleup GABOR_SIGMA_S
+sd_V_base: 2.1             # scaleup GABOR_SIGMA_V
+
+# Connectivity weights (resolved arithmetic from scaleup)
+w_EE_eff: 3.51
+w_EP_eff: 1.84
+w_PE_eff: 3.35
+w_PP_eff: 1.44
+w_SE: 0.7975               # 1.0 - 0.1425 - 0.025 - 0.035
+w_VE: 0.9427               # (1.35*0.8/1.12)*0.925*0.95*1.35*0.885*0.955*0.975
+w_SV: 0.2906               # (1.655/8)*1.25*1.1*1.135*0.8*1.125
+w_VS: 1.4616               # ((1.5+0.35+0.15+0.25)*1.1*1.15/1.85)*0.95
+w_ES: 5.8467               # 7.645/1.5 - 1.0 + 1.75
+w_PS: 4.6944               # 6.0/1.35 - 1.0 + 1.25
+w_EV: 0.0
+w_PV: 0.0
+w_SP: 0.0
+w_VP: 0.0
+w_SS: 0.0
+w_VV: 0.0
+
+# Per-population dynamics: gain k, exponent n, time constant eps
+# (scaleup POP_PARAMS; FF_GAINS={S:0, V:0} is already hardcoded in run_simulation)
+pop:
+  E: { k: 0.04,   n_val: 2.0, eps: 0.05                  }     # 1/20
+  P: { k: 0.04,   n_val: 2.0, eps: 0.06666666666666667   }     # 1/15
+  S: { k: 0.1835, n_val: 2.0, eps: 0.08333333333333333   }     # 1/12
+  V: { k: 0.2,    n_val: 2.0, eps: 0.1                   }     # 1/10
+
+trial_length: 500          # scaleup TRIAL_LENGTH
+c_max: 1.0                 # scaleup STIM_CONTRAST
+stim_train_sd: 30          # no scaleup analogue; ssn_core default
+som_bias_transition: 17.0  # ssn_core default (only used in run_bias path)
+som_bias_steepness: 0.3
+sizes_phys_max: 50         # bumped from 45 to match scaleup sweep
+sizes_phys_step: 1
+
+# Scale factors for connectivity
+scale_E: 1.0
+scale_P: 1.0
+scale_S: 1.0
+scale_V: 1.0

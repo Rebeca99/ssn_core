@@ -642,6 +642,20 @@ def run_dimensionality_experiment(cfg: Config) -> dict:
     return {"4D": sim_4d, "3D": sim_3d, "2D": sim_2d}
 
 
+def run_2d_experiment(cfg: Config) -> SimResult:
+    """
+    2-population model (E + PV only): SOM/VIP silenced (k_S = k_V = 0),
+    with connectivity built for the 2D balance condition.
+    Uses the full cfg nonlinear exponents; only E and PV receive drive.
+    """
+    pop_2d = dict(cfg.pop)
+    pop_2d["S"] = replace(cfg.pop["S"], k=0.0)
+    pop_2d["V"] = replace(cfg.pop["V"], k=0.0)
+    cfg_2d = replace(cfg, pop=pop_2d)
+    conn_2d = build_connectivity(cfg_2d)
+    return run_simulation(cfg_2d, conn_2d, label="2D")
+
+
 def run_som_comparison_experiment(cfg: Config, n_S: float) -> dict:
     """
     Compare 3D active, 3D SOM-off, and 2D for a given SOM nonlinearity.
@@ -674,6 +688,27 @@ def run_som_comparison_experiment(cfg: Config, n_S: float) -> dict:
     sim_2d = run_simulation(cfg_2d, conn_2d, label="2D")
 
     return {"3D": sim_3d, "3D_off": sim_3d_off, "2D": sim_2d, "n_S": n_S}
+
+
+def run_som_bias_comparison_experiment(cfg: Config, n_S: float) -> dict:
+    """
+    3-pop bias model (VIP → sigmoid gate on SOM): compare 3D with bias vs 3D; k_S=0.
+    Returns {"3D": SimResult, "3D_off": SimResult, "n_S": float}.
+    """
+    no_vip = _kill_vip(cfg)
+    pop_3d = dict(no_vip.pop)
+    pop_3d["S"] = replace(no_vip.pop["S"], n=n_S)
+    cfg_3d = replace(no_vip, pop=pop_3d)
+    conn = build_connectivity(cfg_3d)
+
+    sim_3d = run_simulation_som_bias(cfg_3d, conn, label="bias_3D")
+
+    pop_off = dict(cfg_3d.pop)
+    pop_off["S"] = replace(cfg_3d.pop["S"], k=0.0)
+    cfg_off = replace(cfg_3d, pop=pop_off)
+    sim_off = run_simulation(cfg_off, conn, label="bias_3D; k_S=0")
+
+    return {"3D": sim_3d, "3D_off": sim_off, "n_S": n_S}
 
 
 def make_linear_sv_config(cfg: Config) -> Config:

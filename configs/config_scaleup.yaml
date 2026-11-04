@@ -1,0 +1,26 @@
+# @package _global_
+#
+# Top-level Hydra config for the SCALEUP-parameter ssn_core run.
+# Identical to config.yaml except `model: default_scaleup` instead of `default`.
+# Used by `src/ssn_core/run_scaleup.py`.
+
+defaults:
+  - _self_
+  - model: default_scaleup
+  - logger: wandb
+  - hydra: default
+  - experiment: null
+  - hparams_search: null
+
+task_name: "ssn_scaleup"
+tags: ["scaleup"]
+figure_prefix: "scaleup_"
+seed: null
+run_baseline: true
+run_suppression: true
+run_bias: true
+run_dimensionality: true
+run_linearization_analysis: false
+linearization_n_steps: 11
+save_figures: true
+optimized_metric: null

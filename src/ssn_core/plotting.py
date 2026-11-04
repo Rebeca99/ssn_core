@@ -5,9 +5,53 @@ Plotting utilities for the Stabilized Supralinear Network (SSN) model.
 import numpy as np
 import matplotlib.pyplot as plt
 
+from ssn_core.config import Config
+from ssn_core.model import compute_SI
+from ssn_core.types import SimResult
+
 POP_KEYS = ['yE', 'yP', 'yS', 'yV']
 POP_LABELS = ['PYR', 'PV', 'SOM', 'VIP']
 POP_COLORS = ['#0066cc', '#cc0000', '#006600', 'orange']
+
+# Multi-panel comparison figures (som_comparison reference)
+_CMP_YLABEL_FS = 15
+_CMP_XLABEL_FS = 15
+_CMP_TITLE_FS = 16
+_CMP_TICK_FS = 12
+_CMP_LEGEND_FS = 13
+_CMP_ANNOT_FS = 14
+_CMP_PANEL_FS = 18
+_CMP_TITLE_PAD = 16
+_CMP_HSPACE = 0.26
+_CMP_FIG_W = 12
+_CMP_ROW_H = 3.1
+_CMP_YLIM_TOP = 1.05  # headroom above normalised peak so thick lines aren't clipped
+
+
+def _cmp_grid_figsize(n_rows: int) -> tuple[float, float]:
+    return (_CMP_FIG_W, _CMP_ROW_H * n_rows)
+
+
+def _set_cmp_ylim(ax):
+    """Normalised comparison panels: fixed floor, small headroom at the peak."""
+    ax.set_ylim(0, _CMP_YLIM_TOP)
+
+
+def _style_cmp_ax(ax):
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.tick_params(axis='both', which='major', labelsize=_CMP_TICK_FS)
+
+
+def _layout_cmp_figure(fig, rect=(0.02, 0, 1, 0.96)):
+    top = rect[3] if len(rect) == 4 else 0.96
+    fig.subplots_adjust(
+        hspace=_CMP_HSPACE,
+        left=max(rect[0], 0.08),
+        right=min(rect[2], 0.99) if len(rect) == 4 else 0.99,
+        top=min(top, 0.95),
+        bottom=max(rect[1], 0.06) if len(rect) == 4 else 0.08,
+    )
 
 
 def plot_baseline(x_phys, yE, yP, yS, yV, cfg, save_path=None, interactive=True):
@@ -36,48 +80,127 @@ def plot_baseline(x_phys, yE, yP, yS, yV, cfg, save_path=None, interactive=True)
     plt.close()
 
 
+def _plot_2d_panels(axs, sim, *, normalised: bool = False):
+    """Shared 2-row PYR/PV panels for the 2D model."""
+    pops = [("E", "PYR", POP_COLORS[0]), ("P", "PV", POP_COLORS[1])]
+    x = sim.x_phys
+
+    for i, (pop_key, pop_name, color) in enumerate(pops):
+        ax = axs[i]
+        y_raw = sim.centre(pop_key)
+        si = compute_SI(y_raw)
+        y = y_raw
+        if normalised:
+            peak = np.max(y)
+            y = y / peak if peak > 1e-12 else y
+            ax.axhline(1.0, color='grey', linewidth=0.5, alpha=0.4)
+
+        ax.plot(x, y, color=color, linewidth=3,
+                label=f'SI = {si:.2f}')
+        ax.set_title(pop_name, fontsize=_CMP_TITLE_FS, fontweight='bold',
+                     color=color, pad=_CMP_TITLE_PAD)
+        ax.set_ylabel(f'{pop_name} firing rate', fontsize=_CMP_YLABEL_FS)
+        ax.legend(fontsize=_CMP_LEGEND_FS, frameon=False, loc='lower right')
+        _style_cmp_ax(ax)
+        if normalised:
+            _set_cmp_ylim(ax)
+        if i < 1:
+            ax.tick_params(labelbottom=False)
+
+    axs[-1].set_xlabel('Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
+
+
+def plot_2d_model(sim, save_path=None, interactive=True):
+    """2-row figure: PYR and PV size-tuning curves for the 2D model (E + PV)."""
+    fig, axs = plt.subplots(2, 1, figsize=(6, 6.2), sharex=True)
+    _plot_2d_panels(axs, sim, normalised=False)
+    _layout_cmp_figure(fig)
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches='tight')
+    if interactive:
+        plt.show()
+    plt.close()
+
+
+def plot_2d_model_normalised(sim, save_path=None, interactive=True):
+    """Normalised 2-row figure: PYR and PV for the 2D model (peak = 1 per population)."""
+    fig, axs = plt.subplots(2, 1, figsize=(6, 6.2), sharex=True)
+    _plot_2d_panels(axs, sim, normalised=True)
+    _layout_cmp_figure(fig)
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches='tight')
+    if interactive:
+        plt.show()
+    plt.close()
+
+
 def plot_suppression_raw(res, cfg, save_path=None, interactive=True, show_vip=True):
-    """Raw firing rates: active vs suppressed, Nx2 grid (N=4 or 3)."""
-    conditions = [('SOM_off', 'SOM suppressed'), ('VIP_off', 'VIP suppressed')]
-    panel_letters = ['a.', 'b.']
+    """Raw firing rates: active vs suppressed, Nx2 grid (N=4 or 3).
+
+    Column a — SOM suppressed: active (solid) vs k_S = 0 (lighter solid).
+    Column b — VIP suppressed: active (solid) vs k_V = 0 (lighter dashed).
+    """
+    conditions = [
+        ('SOM_off', 'SOM suppressed', r'4D; $k_S = 0$', 'solid'),
+        ('VIP_off', 'VIP suppressed', r'4D; $k_V = 0$', 'dashed'),
+    ]
     n_S_val = cfg['n_S']
+    n_V_val = cfg['n_V'] if show_vip else None
 
     keys = POP_KEYS if show_vip else POP_KEYS[:3]
     labels = POP_LABELS if show_vip else POP_LABELS[:3]
-    colors = POP_COLORS if show_vip else POP_COLORS[:3]
+    dark_cols = POP_COLORS if show_vip else POP_COLORS[:3]
+    light_cols = ['#7bbcf0', '#f0a0a0', '#a0d8a0', '#f5cc88'][:len(dark_cols)]
     n_rows = len(keys)
 
-    fig, axs = plt.subplots(n_rows, 2, figsize=(14, 3.5 * n_rows), sharex=True)
+    fig, axs = plt.subplots(n_rows, 2, figsize=_cmp_grid_figsize(n_rows), sharex=True)
+    if n_rows == 1:
+        axs = np.array([axs])
 
-    for col, (cond_key, cond_title) in enumerate(conditions):
+    for col, (cond_key, cond_title, sup_label, sup_style) in enumerate(conditions):
         x = res[cond_key]['x']
-        for row, (pk, plbl, pcol) in enumerate(zip(keys, labels, colors)):
+        for row, (pk, plbl, dark_col, light_col) in enumerate(
+                zip(keys, labels, dark_cols, light_cols)):
             ax = axs[row, col]
             y_act = res['active'][pk]
             y_sup = res[cond_key][pk]
 
-            ax.plot(x, y_act, color=pcol, linewidth=3, label='Active')
-            ax.plot(x, y_sup, color=pcol, linewidth=2.5, linestyle='--', label=cond_title)
-            ax.spines['top'].set_visible(False)
-            ax.spines['right'].set_visible(False)
-            ax.tick_params(axis='both', which='major', labelsize=12)
+            ax.plot(x, y_act, color=dark_col, linewidth=3, label='4D', zorder=1)
+            ax.plot(
+                x, y_sup,
+                color=light_col,
+                linewidth=2.5,
+                linestyle=sup_style,
+                alpha=0.85,
+                label=sup_label,
+                zorder=2,
+            )
+            ax.legend(fontsize=_CMP_LEGEND_FS, frameon=False, loc='lower right')
+            _style_cmp_ax(ax)
 
-            if col == 0:
-                ax.set_ylabel(f'{plbl} firing rate', fontsize=14)
-            if row == 0:
-                ax.set_title(cond_title, fontsize=16, pad=8)
-                ax.text(-0.15, 1.15, panel_letters[col], transform=ax.transAxes,
-                        fontsize=20, fontweight='bold', va='top')
-                n_info = f'$n_S$ = {n_S_val}'
-                if show_vip:
-                    n_info += f'\n$n_V$ = {cfg["n_V"]}'
-                ax.text(0.97, 0.97, n_info,
-                        transform=ax.transAxes, fontsize=12, va='top', ha='right')
-                ax.legend(fontsize=10, frameon=False, loc='lower right')
+            ax.set_ylabel(f'{plbl} firing rate', fontsize=_CMP_YLABEL_FS)
+            if row < n_rows - 1:
+                ax.tick_params(labelbottom=False)
 
-        axs[n_rows - 1, col].set_xlabel('Stimulus size (diameter)', fontsize=14)
+        axs[0, col].set_title(cond_title, fontsize=_CMP_TITLE_FS, pad=_CMP_TITLE_PAD)
+        n_info = f'$n_S$ = {int(n_S_val) if n_S_val == int(n_S_val) else n_S_val}'
+        if show_vip:
+            n_info += f'\n$n_V$ = {int(n_V_val) if n_V_val == int(n_V_val) else n_V_val}'
+        axs[0, col].annotate(
+            n_info,
+            xy=(0.95, 0.95),
+            xycoords='axes fraction',
+            fontsize=_CMP_ANNOT_FS,
+            va='top',
+            ha='right',
+        )
+        axs[n_rows - 1, col].set_xlabel(
+            'Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
 
-    plt.tight_layout()
+    fig.text(0.01, 0.99, 'a.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+    fig.text(0.51, 0.99, 'b.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+
+    _layout_cmp_figure(fig, rect=(0.02, 0, 1, 0.98))
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
     if interactive:
@@ -91,17 +214,21 @@ def plot_suppression_normalised(res, save_path=None, option='A', interactive=Tru
     option='A': each curve normalised to its own peak (shape change only).
     option='B': both normalised to the active peak (gain + shape change).
     """
-    conditions = [('SOM_off', 'SOM suppressed'), ('VIP_off', 'VIP suppressed')]
-    panel_letters = ['a.', 'b.']
+    conditions = [
+        ('SOM_off', 'SOM suppressed', r'4D; $k_S = 0$'),
+        ('VIP_off', 'VIP suppressed', r'4D; $k_V = 0$'),
+    ]
 
     keys = POP_KEYS if show_vip else POP_KEYS[:3]
     labels = POP_LABELS if show_vip else POP_LABELS[:3]
     colors = POP_COLORS if show_vip else POP_COLORS[:3]
     n_rows = len(keys)
 
-    fig, axs = plt.subplots(n_rows, 2, figsize=(14, 3.5 * n_rows), sharex=True)
+    fig, axs = plt.subplots(n_rows, 2, figsize=_cmp_grid_figsize(n_rows), sharex=True)
+    if n_rows == 1:
+        axs = np.array([axs])
 
-    for col, (cond_key, cond_title) in enumerate(conditions):
+    for col, (cond_key, cond_title, sup_label) in enumerate(conditions):
         x = res[cond_key]['x']
         for row, (pk, plbl, pcol) in enumerate(zip(keys, labels, colors)):
             ax = axs[row, col]
@@ -117,24 +244,32 @@ def plot_suppression_normalised(res, save_path=None, option='A', interactive=Tru
                 norm_act = y_act / peak_act if peak_act > 0 else y_act
                 norm_sup = y_sup / peak_act if peak_act > 0 else y_sup
 
-            ax.plot(x, norm_act, color=pcol, linewidth=3, label='Active')
-            ax.plot(x, norm_sup, color=pcol, linewidth=2.5, linestyle='--', label=cond_title)
+            ax.plot(x, norm_act, color=pcol, linewidth=3, label='4D')
+            ax.plot(x, norm_sup, color=pcol, linewidth=2.5, linestyle='--', label=sup_label)
             ax.axhline(1.0, color='grey', linewidth=0.5, alpha=0.4)
-            ax.spines['top'].set_visible(False)
-            ax.spines['right'].set_visible(False)
-            ax.tick_params(axis='both', which='major', labelsize=12)
+            _style_cmp_ax(ax)
+            if row == n_rows - 1 and col == 0:
+                legend_loc = 'center right'
+            elif row == n_rows - 1:
+                legend_loc = 'upper right'
+            else:
+                legend_loc = 'lower right'
+            ax.legend(fontsize=_CMP_LEGEND_FS, frameon=False, loc=legend_loc)
 
             if col == 0:
-                ax.set_ylabel(f'Norm. {plbl} rate', fontsize=14)
-            if row == 0:
-                ax.set_title(cond_title, fontsize=16, pad=8)
-                ax.text(-0.15, 1.15, panel_letters[col], transform=ax.transAxes,
-                        fontsize=20, fontweight='bold', va='top')
-                ax.legend(fontsize=10, frameon=False)
+                ax.set_ylabel(f'Norm. {plbl} rate', fontsize=_CMP_YLABEL_FS)
+            if row < n_rows - 1:
+                ax.tick_params(labelbottom=False)
+            _set_cmp_ylim(ax)
 
-        axs[n_rows - 1, col].set_xlabel('Stimulus size (diameter)', fontsize=14)
+        axs[0, col].set_title(cond_title, fontsize=_CMP_TITLE_FS, pad=_CMP_TITLE_PAD)
+        axs[n_rows - 1, col].set_xlabel(
+            'Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
 
-    plt.tight_layout()
+    fig.text(0.01, 0.99, 'a.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+    fig.text(0.51, 0.99, 'b.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+
+    _layout_cmp_figure(fig, rect=(0.02, 0, 1, 0.98))
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
     if interactive:
@@ -363,20 +498,120 @@ def plot_linearization_analysis(
     plt.close()
 
 
+_TOY_STIM_DIAMETERS = (15, 35, 65, 85)
+_SPATIAL_YLABEL_FS = 13
+_SPATIAL_XLABEL_FS = 13
+_SPATIAL_TICK_FS = 11
+_SPATIAL_COLTITLE_FS = 12
+_SPATIAL_LEGEND_FS = 10
+_E_DIM_COLORS = {"4D": "#2277cc", "3D": "#7bbcf0", "2D": "#0a1a5c"}
+_E_DIM_STYLES = [
+    ("4D", dict(linewidth=3.5, linestyle="-", zorder=1)),
+    ("2D", dict(linewidth=1.2, linestyle="-", zorder=2)),
+    ("3D", dict(linewidth=2.0, linestyle="--", zorder=3)),
+]
+
+
+def _boxcar_stimulus_profile(half_width: int, gl: int, c_max: float) -> np.ndarray:
+    xv = np.linspace(-gl // 2, gl // 2, gl)
+    return (
+        np.heaviside(xv + half_width, 1)
+        * (1 - np.heaviside(xv - half_width, 1))
+        * c_max
+    )
+
+
+def plot_toy_spatial_profiles(
+    results: dict[str, SimResult],
+    cfg: Config,
+    *,
+    toy_diameters: tuple[int, ...] = _TOY_STIM_DIAMETERS,
+    save_path=None,
+    interactive=True,
+) -> None:
+    """
+    2×N grid: toy boxcar stimuli (top) and centre-column PYR spatial profiles
+    (bottom) for 2D / 3D / 4D models at selected stimulus diameters.
+    """
+    gl = int(cfg.N_input_base)
+    col_idx = np.arange(gl)
+    n_cols = len(toy_diameters)
+
+    fig, axs = plt.subplots(
+        2, n_cols, figsize=(3.6 * n_cols, 6.2), sharex=True,
+        gridspec_kw={"height_ratios": [1.0, 1.15], "hspace": 0.28, "wspace": 0.32},
+    )
+    if n_cols == 1:
+        axs = np.array(axs).reshape(2, 1)
+
+    ref = results["4D"]
+    ymax_rate = 0.0
+    size_indices = []
+    for diam in toy_diameters:
+        idx = int(np.argmin(np.abs(ref.x_phys - diam)))
+        size_indices.append(idx)
+        ymax_rate = max(ymax_rate, float(np.max(results["4D"].rates["E"][idx])))
+
+    for j, (diam, size_idx) in enumerate(zip(toy_diameters, size_indices)):
+        half_w = int(round(diam / 2))
+        stim = _boxcar_stimulus_profile(half_w, gl, cfg.c_max)
+
+        ax_stim = axs[0, j]
+        ax_stim.plot(col_idx, stim, color="black", linewidth=2.2)
+        ax_stim.set_title(f"Size = {diam}", fontsize=_SPATIAL_COLTITLE_FS, pad=8)
+        ax_stim.set_xlim(0, gl - 1)
+        ax_stim.set_ylim(0, cfg.c_max * 1.05)
+        ax_stim.tick_params(axis="both", which="major", labelsize=_SPATIAL_TICK_FS)
+        ax_stim.tick_params(axis="x", which="major", labelbottom=True)
+        _style_cmp_ax(ax_stim)
+        if j == 0:
+            ax_stim.set_ylabel("Stimulus strength", fontsize=_SPATIAL_YLABEL_FS)
+
+        ax_rate = axs[1, j]
+        for dim_key, style in _E_DIM_STYLES:
+            sim = results[dim_key]
+            y = sim.rates["E"][size_idx]
+            ax_rate.plot(col_idx, y, color=_E_DIM_COLORS[dim_key],
+                         label=dim_key, **style)
+        ax_rate.set_xlim(0, gl - 1)
+        ax_rate.set_ylim(0, ymax_rate * 1.08)
+        ax_rate.tick_params(axis="both", which="major", labelsize=_SPATIAL_TICK_FS)
+        _style_cmp_ax(ax_rate)
+        if j == 0:
+            ax_rate.set_ylabel("PYR firing rate", fontsize=_SPATIAL_YLABEL_FS)
+        ax_rate.set_xlabel("Column Index", fontsize=_SPATIAL_XLABEL_FS)
+        if j == n_cols - 1:
+            ax_rate.legend(
+                fontsize=_SPATIAL_LEGEND_FS, frameon=False, loc="upper right",
+            )
+
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.92, bottom=0.10)
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+    if interactive:
+        plt.show()
+    plt.close()
+
+
 def plot_dimensionality(results, save_path=None, interactive=True):
     """
-    4-row figure (PYR, PV, SOM, VIP) comparing 2D vs 3D vs 4D models.
+    2×2 figure (PYR/PV top, SOM/VIP bottom) comparing 2D vs 3D vs 4D models.
     Firing rates are normalised to the peak of each population's 4D curve.
     results: {"4D": SimResult, "3D": SimResult, "2D": SimResult}
     """
-    fig, axs = plt.subplots(4, 1, figsize=(6, 14), sharex=True)
+    fig, axs = plt.subplots(2, 2, figsize=(_CMP_FIG_W, _CMP_ROW_H * 2), sharex=True)
 
-    pops = [("E", "PYR"), ("P", "PV"), ("S", "SOM"), ("V", "VIP")]
+    grid = [
+        (0, 0, "E", "PYR"),
+        (0, 1, "P", "PV"),
+        (1, 0, "S", "SOM"),
+        (1, 1, "V", "VIP"),
+    ]
 
     # Per-population color palettes: (4D, 3D, 2D)
     pop_palettes = {
-        "E": ("#2277cc", "#7bbcf0", "#0a1a5c"),
-        "P": ("#cc2222", "#f0a0a0", "#5c0a0a"),
+        "E": ("#2277cc", "#7bbcf0", "darkblue"),
+        "P": ("#cc2222", "#f0a0a0", "darkred"),
         "S": ("#228822", "#a0d8a0", "#0a3c0a"),
         "V": ("#ee9922", "#f5cc88", "#aa6600"),
     }
@@ -384,11 +619,11 @@ def plot_dimensionality(results, save_path=None, interactive=True):
     dim_styles = [
         ("4D", dict(linewidth=3.5, linestyle='-', zorder=1)),
         ("2D", dict(linewidth=1.2, linestyle='-', zorder=2)),
-        ("3D", dict(linewidth=2.0, linestyle='--', zorder=3)),
+        ("3D", dict(linewidth=2.0, linestyle='-', zorder=3)),
     ]
 
-    for i, (pop_key, pop_name) in enumerate(pops):
-        ax = axs[i]
+    for row, col, pop_key, pop_name in grid:
+        ax = axs[row, col]
         peaks = [np.max(results[d].centre(pop_key)) for d in ("4D", "3D", "2D")]
         ref_peak = max(peaks)
         if ref_peak < 1e-12:
@@ -406,23 +641,30 @@ def plot_dimensionality(results, save_path=None, interactive=True):
             ax.plot(sim.x_phys, yC / ref_peak, color=dim_colors[dim_key],
                     label=dim_key, **style)
 
-        ax.set_ylabel(f'{pop_name} firing rate', fontsize=15)
+        ax.set_title(pop_name, fontsize=_CMP_TITLE_FS, fontweight='bold',
+                     color=col_4d, pad=_CMP_TITLE_PAD)
         handles, labels = ax.get_legend_handles_labels()
         order = {l: h for h, l in zip(handles, labels)}
         sorted_handles = [order[k] for k in ("4D", "3D", "2D") if k in order]
-        ax.legend(handles=sorted_handles, fontsize=11, frameon=False)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.tick_params(axis='both', which='major', labelsize=12)
-        if i < 3:
+        ax.legend(handles=sorted_handles, fontsize=_CMP_LEGEND_FS, frameon=False,
+                  loc='lower right')
+        _style_cmp_ax(ax)
+        _set_cmp_ylim(ax)
+        if row == 0:
             ax.tick_params(labelbottom=False)
 
-    axs[0].annotate(r'$n_S = 1$' + '\n' + r'$n_V = 1$',
-                     xy=(0.95, 0.95), xycoords='axes fraction',
-                     ha='right', va='top', fontsize=13)
-    axs[-1].set_xlabel('Stimulus size (diameter)', fontsize=15)
+    axs[0, 0].annotate(r'$n_S = 1$' + '\n' + r'$n_V = 1$',
+                      xy=(0.95, 0.95), xycoords='axes fraction',
+                      ha='right', va='top', fontsize=_CMP_ANNOT_FS)
+    for ax in axs[1, :]:
+        ax.set_xlabel('Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
 
-    plt.tight_layout()
+    _layout_cmp_figure(fig)
+    fig.subplots_adjust(left=0.10, wspace=0.14)
+    fig.canvas.draw()
+    _ax_left = axs[0, 0].get_position().x0
+    _supylabel_x = 0.02 + 0.38 * (_ax_left - 0.02)
+    fig.supylabel('Firing rate (norm.)', fontsize=_CMP_YLABEL_FS, x=_supylabel_x)
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
     if interactive:
@@ -437,13 +679,21 @@ def plot_som_comparison(results, save_path=None, interactive=True):
     Column b: 3D; k_S=0 vs 2D (showing balance condition effect)
     results: {"3D": SimResult, "3D_off": SimResult, "2D": SimResult, "n_S": float}
     """
-    fig, axs = plt.subplots(3, 2, figsize=(12, 10), sharex=True)
+    n_rows = 3
+    fig, axs = plt.subplots(n_rows, 2, figsize=_cmp_grid_figsize(n_rows), sharex=True)
 
     pops = [("E", "PYR"), ("P", "PV"), ("S", "SOM")]
     light_cols = ['#7bbcf0', '#f0a0a0', '#a0d8a0']
-    dark_cols = ['#0a1a5c', '#5c0a0a', '#0a3c0a']
+    dark_cols = ['darkblue', 'darkred', '#0a3c0a']
 
     n_S = results["n_S"]
+
+    def _som_cmp_legend_loc(row: int, col: int) -> str:
+        if n_S <= 1:
+            return 'lower right'
+        if row == 0 and col == 0:
+            return 'upper left'
+        return 'center right'
 
     # Normalise to max across 3D, 3D_off, 2D for each population
     norm = {}
@@ -466,14 +716,12 @@ def plot_som_comparison(results, save_path=None, interactive=True):
         peak_2d = np.max(sim_2d.centre(pop_key))
         if peak_2d > 1e-12:
             ax.plot(sim_2d.x_phys, sim_2d.centre(pop_key) / nf,
-                    color=dark_cols[i], linewidth=1.5, linestyle='--',
+                    color=dark_cols[i], linewidth=1.5, linestyle='-',
                     label='2D', zorder=2)
 
-        ax.set_ylabel(f'{pop_name} firing rate', fontsize=15)
-        ax.legend(fontsize=11, frameon=False)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.tick_params(axis='both', which='major', labelsize=12)
+        ax.set_ylabel(f'{pop_name} firing rate', fontsize=_CMP_YLABEL_FS)
+        ax.legend(fontsize=_CMP_LEGEND_FS, frameon=False, loc=_som_cmp_legend_loc(i, 0))
+        _style_cmp_ax(ax)
         if i < 2:
             ax.tick_params(labelbottom=False)
 
@@ -487,40 +735,104 @@ def plot_som_comparison(results, save_path=None, interactive=True):
                     label='3D', zorder=1)
             ax.plot(sim_off.x_phys, sim_off.centre(pop_key) / nf,
                     color=light_cols[i], linewidth=2, linestyle='--',
-                    alpha=0.7, label=r'3D; $k_S = 0$', zorder=2)
+                    label=r'3D; $k_S = 0$', zorder=2)
         else:
-            # Linear: compare 3D; k_S=0 vs 2D
+            # Linear: 3D; k_S = 0 (perturbation, dashed) vs 2D (baseline, solid)
             ax.plot(sim_off.x_phys, sim_off.centre(pop_key) / nf,
-                    color=light_cols[i], linewidth=3,
-                    label=r'3D; $k_S = 0$', zorder=1)
+                    color=light_cols[i], linewidth=2, linestyle='--',
+                    label=r'3D; $k_S = 0$', zorder=2)
             if peak_2d > 1e-12:
                 ax.plot(sim_2d.x_phys, sim_2d.centre(pop_key) / nf,
-                        color=dark_cols[i], linewidth=1.5, linestyle='--',
-                        label='2D', zorder=2)
+                        color=dark_cols[i], linewidth=1.5, linestyle='-',
+                        label='2D', zorder=1)
 
-        ax.legend(fontsize=11, frameon=False)
-        ax.spines['top'].set_visible(False)
-        ax.spines['right'].set_visible(False)
-        ax.tick_params(axis='both', which='major', labelsize=12)
+        ax.legend(fontsize=_CMP_LEGEND_FS, frameon=False, loc=_som_cmp_legend_loc(i, 1))
+        _style_cmp_ax(ax)
         if i < 2:
             ax.tick_params(labelbottom=False)
 
-    axs[0, 0].set_title('SOM active', fontsize=16, fontweight='bold')
-    axs[0, 1].set_title('SOM suppressed', fontsize=16, fontweight='bold')
+    for ax in axs.flat:
+        _set_cmp_ylim(ax)
+
+    axs[0, 0].set_title('SOM active', fontsize=_CMP_TITLE_FS, pad=_CMP_TITLE_PAD)
+    axs[0, 1].set_title('SOM suppressed', fontsize=_CMP_TITLE_FS, pad=_CMP_TITLE_PAD)
     axs[0, 0].annotate(rf'$n_S = {int(n_S) if n_S == int(n_S) else n_S}$',
                          xy=(0.95, 0.95), xycoords='axes fraction',
-                         ha='right', va='top', fontsize=14)
+                         ha='right', va='top', fontsize=_CMP_ANNOT_FS)
     axs[0, 1].annotate(rf'$n_S = {int(n_S) if n_S == int(n_S) else n_S}$',
                          xy=(0.95, 0.95), xycoords='axes fraction',
-                         ha='right', va='top', fontsize=14)
+                         ha='right', va='top', fontsize=_CMP_ANNOT_FS)
 
-    fig.text(0.01, 0.97, 'a.', fontsize=18, fontweight='bold', va='top')
-    fig.text(0.51, 0.97, 'b.', fontsize=18, fontweight='bold', va='top')
+    fig.text(0.01, 0.99, 'a.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+    fig.text(0.51, 0.99, 'b.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
 
-    axs[-1, 0].set_xlabel('Stimulus size (diameter)', fontsize=15)
-    axs[-1, 1].set_xlabel('Stimulus size (diameter)', fontsize=15)
+    axs[-1, 0].set_xlabel('Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
+    axs[-1, 1].set_xlabel('Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
 
-    plt.tight_layout(rect=[0.02, 0, 1, 0.96])
+    _layout_cmp_figure(fig, rect=(0.02, 0, 1, 0.98))
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches='tight')
+    if interactive:
+        plt.show()
+    plt.close()
+
+
+def plot_som_bias_comparison(results_by_ns, save_path=None, interactive=True):
+    """
+    3-row × 2-column figure: SOM bias model, linear vs nonlinear SOM.
+    Column a: n_S = 1; column b: n_S = 2.  Each panel compares 3D (bias on)
+    vs 3D; k_S = 0.
+    results_by_ns: {1.0: {"3D": SimResult, "3D_off": SimResult}, 2.0: {...}}
+    """
+    n_rows = 3
+    fig, axs = plt.subplots(n_rows, 2, figsize=_cmp_grid_figsize(n_rows), sharex=True)
+
+    pops = [("E", "PYR"), ("P", "PV"), ("S", "SOM")]
+    cols = [
+        (1.0, r'SOM linear ($n_S = 1$)'),
+        (2.0, r'SOM nonlinear ($n_S = 2$)'),
+    ]
+    pop_cols = ['#7bbcf0', '#f0a0a0', '#a0d8a0']
+
+    for j, (n_S, col_title) in enumerate(cols):
+        results = results_by_ns[n_S]
+        sim_3d = results["3D"]
+        sim_off = results["3D_off"]
+
+        norm = {}
+        for pop_key, _ in pops:
+            peaks = [np.max(sim.centre(pop_key)) for sim in (sim_3d, sim_off)]
+            norm[pop_key] = max(peaks) if max(peaks) > 1e-12 else 1.0
+
+        for i, (pop_key, pop_name) in enumerate(pops):
+            ax = axs[i, j]
+            nf = norm[pop_key]
+            color = pop_cols[i]
+
+            ax.plot(sim_3d.x_phys, sim_3d.centre(pop_key) / nf,
+                    color=color, linewidth=3, label='3D', zorder=1)
+            ax.plot(sim_off.x_phys, sim_off.centre(pop_key) / nf,
+                    color=color, linewidth=2, linestyle='--',
+                    label=r'3D; $k_S = 0$', zorder=2)
+
+            ax.set_ylabel(f'{pop_name} firing rate', fontsize=_CMP_YLABEL_FS)
+            ax.legend(fontsize=_CMP_LEGEND_FS, frameon=False, loc='center right')
+            _style_cmp_ax(ax)
+            if i < 2:
+                ax.tick_params(labelbottom=False)
+
+        axs[0, j].set_title(col_title, fontsize=_CMP_TITLE_FS, pad=_CMP_TITLE_PAD)
+
+    for ax in axs.flat:
+        _set_cmp_ylim(ax)
+
+    fig.text(0.01, 0.99, 'a.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+    fig.text(0.51, 0.99, 'b.', fontsize=_CMP_PANEL_FS, fontweight='bold', va='top')
+
+    axs[-1, 0].set_xlabel('Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
+    axs[-1, 1].set_xlabel('Stimulus size (diameter)', fontsize=_CMP_XLABEL_FS)
+
+    _layout_cmp_figure(fig, rect=(0.02, 0, 1, 0.98))
     if save_path:
         fig.savefig(save_path, dpi=200, bbox_inches='tight')
     if interactive:

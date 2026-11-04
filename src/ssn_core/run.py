@@ -24,9 +24,11 @@ from ssn_core.model import (
     run_bias_experiment,
     run_config,
     run_dimensionality_experiment,
+    run_2d_experiment,
     run_simulation,
     run_simulation_tangent,
     run_simulation_unrectified_sv,
+    run_som_bias_comparison_experiment,
     run_som_comparison_experiment,
     run_suppression_experiment,
     sweep_nonlinearity,
@@ -34,7 +36,11 @@ from ssn_core.model import (
 from ssn_core.plotting import (
     plot_baseline,
     plot_dimensionality,
+    plot_toy_spatial_profiles,
+    plot_2d_model,
+    plot_2d_model_normalised,
     plot_linearization_analysis,
+    plot_som_bias_comparison,
     plot_som_comparison,
     plot_suppression_normalised,
     plot_suppression_raw,
@@ -45,6 +51,39 @@ log = logging.getLogger(__name__)
 
 # Config path: from src/ssn_core/run.py -> project_root/configs
 CONFIG_PATH = str(Path(__file__).resolve().parents[2] / "configs")
+
+FIGURE_BASENAMES = (
+    "baseline_tuning.png",
+    "suppression_raw.png",
+    "suppression_normalised.png",
+    "suppression_SI_bar.png",
+    "suppression_raw_linear.png",
+    "suppression_normalised_linear.png",
+    "suppression_SI_bar_linear.png",
+    "suppression_raw_bias.png",
+    "suppression_normalised_bias.png",
+    "suppression_SI_bar_bias.png",
+    "suppression_raw_bias_linear.png",
+    "suppression_normalised_bias_linear.png",
+    "suppression_SI_bar_bias_linear.png",
+    "dimensionality.png",
+    "toy_spatial_profiles.png",
+    "model_2d.png",
+    "model_2d_normalised.png",
+    "som_comparison_linear.png",
+    "som_comparison_nonlinear.png",
+    "som_bias_comparison.png",
+    "linearization_analysis.png",
+)
+
+
+def _figure_name(cfg: DictConfig, basename: str) -> str:
+    prefix = str(cfg.get("figure_prefix", "") or "")
+    return f"{prefix}{basename}"
+
+
+def _figure_path(cfg: DictConfig, out_dir: str, basename: str) -> str:
+    return os.path.join(out_dir, _figure_name(cfg, basename))
 
 
 def build_config(cfg: DictConfig) -> Config:
@@ -162,7 +201,7 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
                 result.centre("S"),
                 result.centre("V"),
                 model_cfg,
-                save_path=os.path.join(out_dir, "baseline_tuning.png"),
+                save_path=_figure_path(cfg, out_dir, "baseline_tuning.png"),
                 interactive=False,
             )
 
@@ -199,20 +238,20 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
             plot_suppression_raw(
                 res,
                 model_cfg,
-                save_path=os.path.join(out_dir, "suppression_raw.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_raw.png"),
                 interactive=False,
             )
             plot_suppression_normalised(
                 res,
                 option="A",
-                save_path=os.path.join(out_dir, "suppression_normalised.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_normalised.png"),
                 interactive=False,
             )
             plot_SI_bar(
                 SI_active,
                 SI_som_off,
                 SI_vip_off,
-                save_path=os.path.join(out_dir, "suppression_SI_bar.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_SI_bar.png"),
                 interactive=False,
             )
 
@@ -253,20 +292,20 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
             plot_suppression_raw(
                 res_lin,
                 linear_cfg,
-                save_path=os.path.join(out_dir, "suppression_raw_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_raw_linear.png"),
                 interactive=False,
             )
             plot_suppression_normalised(
                 res_lin,
                 option="A",
-                save_path=os.path.join(out_dir, "suppression_normalised_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_normalised_linear.png"),
                 interactive=False,
             )
             plot_SI_bar(
                 SI_active_lin,
                 SI_som_off_lin,
                 SI_vip_off_lin,
-                save_path=os.path.join(out_dir, "suppression_SI_bar_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_SI_bar_linear.png"),
                 interactive=False,
             )
 
@@ -306,14 +345,14 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
             plot_suppression_raw(
                 res_bias,
                 model_cfg,
-                save_path=os.path.join(out_dir, "suppression_raw_bias.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_raw_bias.png"),
                 interactive=False,
                 show_vip=False,
             )
             plot_suppression_normalised(
                 res_bias,
                 option="A",
-                save_path=os.path.join(out_dir, "suppression_normalised_bias.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_normalised_bias.png"),
                 interactive=False,
                 show_vip=False,
             )
@@ -321,7 +360,7 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
                 SI_active_bias,
                 SI_som_off_bias,
                 SI_vip_off_bias,
-                save_path=os.path.join(out_dir, "suppression_SI_bar_bias.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_SI_bar_bias.png"),
                 interactive=False,
             )
 
@@ -362,14 +401,14 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
             plot_suppression_raw(
                 res_bias_lin,
                 linear_s_cfg,
-                save_path=os.path.join(out_dir, "suppression_raw_bias_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_raw_bias_linear.png"),
                 interactive=False,
                 show_vip=False,
             )
             plot_suppression_normalised(
                 res_bias_lin,
                 option="A",
-                save_path=os.path.join(out_dir, "suppression_normalised_bias_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_normalised_bias_linear.png"),
                 interactive=False,
                 show_vip=False,
             )
@@ -377,9 +416,20 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
                 SI_active_bias_lin,
                 SI_som_off_bias_lin,
                 SI_vip_off_bias_lin,
-                save_path=os.path.join(out_dir, "suppression_SI_bar_bias_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "suppression_SI_bar_bias_linear.png"),
                 interactive=False,
             )
+
+        log.info("Running SOM bias comparison – linear vs nonlinear ...")
+        bias_cmp_lin = run_som_bias_comparison_experiment(model_cfg, n_S=1.0)
+        bias_cmp_nl = run_som_bias_comparison_experiment(model_cfg, n_S=2.0)
+        if cfg.get("save_figures", False):
+            plot_som_bias_comparison(
+                {1.0: bias_cmp_lin, 2.0: bias_cmp_nl},
+                save_path=_figure_path(cfg, out_dir, "som_bias_comparison.png"),
+                interactive=False,
+            )
+            log.info(f"  Saved {_figure_name(cfg, 'som_bias_comparison.png')}")
 
     if cfg.get("run_dimensionality", True):
         log.info("Running dimensionality comparison (2D vs 3D vs 4D, linear SOM/VIP) ...")
@@ -388,10 +438,33 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
         if cfg.get("save_figures", False):
             plot_dimensionality(
                 dim_results,
-                save_path=os.path.join(out_dir, "dimensionality.png"),
+                save_path=_figure_path(cfg, out_dir, "dimensionality.png"),
                 interactive=False,
             )
-            log.info("  Saved dimensionality.png")
+            plot_toy_spatial_profiles(
+                dim_results,
+                model_cfg,
+                save_path=_figure_path(cfg, out_dir, "toy_spatial_profiles.png"),
+                interactive=False,
+            )
+            log.info(f"  Saved {_figure_name(cfg, 'dimensionality.png')}")
+            log.info(f"  Saved {_figure_name(cfg, 'toy_spatial_profiles.png')}")
+
+        log.info("Running 2D model (E + PV) ...")
+        sim_2d = run_2d_experiment(model_cfg)
+        if cfg.get("save_figures", False):
+            plot_2d_model(
+                sim_2d,
+                save_path=_figure_path(cfg, out_dir, "model_2d.png"),
+                interactive=False,
+            )
+            plot_2d_model_normalised(
+                sim_2d,
+                save_path=_figure_path(cfg, out_dir, "model_2d_normalised.png"),
+                interactive=False,
+            )
+            log.info(f"  Saved {_figure_name(cfg, 'model_2d.png')}")
+            log.info(f"  Saved {_figure_name(cfg, 'model_2d_normalised.png')}")
 
         log.info("Running SOM comparison – linear (n_S=1) ...")
         som_lin = run_som_comparison_experiment(model_cfg, n_S=1.0)
@@ -399,10 +472,10 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
         if cfg.get("save_figures", False):
             plot_som_comparison(
                 som_lin,
-                save_path=os.path.join(out_dir, "som_comparison_linear.png"),
+                save_path=_figure_path(cfg, out_dir, "som_comparison_linear.png"),
                 interactive=False,
             )
-            log.info("  Saved som_comparison_linear.png")
+            log.info(f"  Saved {_figure_name(cfg, 'som_comparison_linear.png')}")
 
         log.info("Running SOM comparison – nonlinear (n_S=2) ...")
         som_nl = run_som_comparison_experiment(model_cfg, n_S=2.0)
@@ -410,10 +483,10 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
         if cfg.get("save_figures", False):
             plot_som_comparison(
                 som_nl,
-                save_path=os.path.join(out_dir, "som_comparison_nonlinear.png"),
+                save_path=_figure_path(cfg, out_dir, "som_comparison_nonlinear.png"),
                 interactive=False,
             )
-            log.info("  Saved som_comparison_nonlinear.png")
+            log.info(f"  Saved {_figure_name(cfg, 'som_comparison_nonlinear.png')}")
 
     if cfg.get("run_linearization_analysis", False):
         log.info("Running linearization analysis (n_S sweep 1.0 → 2.0) ...")
@@ -467,10 +540,10 @@ def run(cfg: DictConfig, out_dir: Optional[str] = None) -> dict:
                 k_S=k_S,
                 sims=sims,
                 sweep=sweep,
-                save_path=os.path.join(out_dir, "linearization_analysis.png"),
+                save_path=_figure_path(cfg, out_dir, "linearization_analysis.png"),
                 interactive=False,
             )
-            log.info("  Saved linearization_analysis.png")
+            log.info(f"  Saved {_figure_name(cfg, 'linearization_analysis.png')}")
 
     # Always save metrics as YAML (convert numpy scalars to plain floats)
     metrics_plain = {k: float(v) for k, v in metrics.items()}
@@ -538,26 +611,8 @@ def main(cfg: DictConfig) -> Optional[float]:
             _log_curves_to_wandb(wandb, all_curves)
 
         if cfg.get("save_figures", False):
-            for fname in [
-                "baseline_tuning.png",
-                "suppression_raw.png",
-                "suppression_normalised.png",
-                "suppression_SI_bar.png",
-                "suppression_raw_linear.png",
-                "suppression_normalised_linear.png",
-                "suppression_SI_bar_linear.png",
-                "suppression_raw_bias.png",
-                "suppression_normalised_bias.png",
-                "suppression_SI_bar_bias.png",
-                "suppression_raw_bias_linear.png",
-                "suppression_normalised_bias_linear.png",
-                "suppression_SI_bar_bias_linear.png",
-                "dimensionality.png",
-                "som_comparison_linear.png",
-                "som_comparison_nonlinear.png",
-                "linearization_analysis.png",
-            ]:
-                path = os.path.join(out_dir, fname)
+            for fname in FIGURE_BASENAMES:
+                path = _figure_path(cfg, out_dir, fname)
                 if os.path.exists(path):
                     key = os.path.splitext(fname)[0]
                     wandb.log({key: wandb.Image(path)})
